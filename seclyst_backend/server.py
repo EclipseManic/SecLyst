@@ -221,7 +221,7 @@ class Supervisor:
         data_dir = (DATA / tool.spec.id).resolve()
         data_dir.mkdir(parents=True, exist_ok=True)
         from .providers.credentials import CredentialStore, PROVIDER_ENV_KEYS
-        from .api.settings import tool_environment
+        from .api.settings import defaults, engine_config_file, stored_values, tool_environment
 
         settings_data = {}
         settings_path = DATA / "settings.json"
@@ -230,7 +230,9 @@ class Supervisor:
                 settings_data = json.loads(settings_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 settings_data = {}
-        env.update(tool_environment(tool.spec.id, settings_data.get("tools", {}).get(tool.spec.id, {})))
+        values = {**defaults(tool.spec.id), **stored_values(tool.spec.id, settings_data)}
+        env.update(tool_environment(tool.spec.id, values))
+        env.update(engine_config_file(tool.spec.id, values, data_dir / "config.json"))
 
         provider_access = {
             "malware": {"virustotal", "hybrid_analysis", "filescan"},
@@ -279,7 +281,8 @@ class Supervisor:
                 "SECLYST_PHISHING_DATA_DIR": str(data_dir),
             })
         elif tool.spec.id == "ruleforge":
-            env["RULEFORGE_HOME"] = str(data_dir)
+            # The engine's own setting wins; the runtime directory is only the default.
+            env["RULEFORGE_HOME"] = str(values.get("history_home") or data_dir)
         return env
 
     def _command(self, tool: ToolProcess) -> list[str]:

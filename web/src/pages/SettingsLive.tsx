@@ -59,6 +59,12 @@ export const SettingsPage: React.FC<{
   useEffect(() => { void reloadSettings(); }, []);
   useEffect(() => { setToolValues(centralSettings.tools?.[selectedTool]?.values || {}); }, [centralSettings, selectedTool]);
   useEffect(() => { setProviderEnvNames(Object.fromEntries(Object.entries(centralSettings.providers || {}).map(([provider, state]: any) => [provider, state.env_name]))); }, [centralSettings]);
+  const toolSchema: Record<string, any> = centralSettings.tools?.[selectedTool]?.schema || {};
+  const toolGroups = Object.entries(toolSchema).reduce<Record<string, [string, any][]>>((groups, [name, definition]) => {
+    const group = (definition as any).group || 'General';
+    (groups[group] = groups[group] || []).push([name, definition]);
+    return groups;
+  }, {});
 
   const clearShellData = () => {
     try {
@@ -83,8 +89,8 @@ export const SettingsPage: React.FC<{
           <div className="sc-crumbs">Workspace <span className="sc-crumbs-sep">/</span> Settings</div>
           <h1 className="sc-page-title">Settings</h1>
           <p className="sc-page-desc">
-            Shell appearance, live engine connections, and local security boundaries. Each tool
-            keeps its own operational settings inside its original interface.
+            Shell appearance, live engine connections, the settings each engine reads from its
+            own configuration, and local security boundaries.
           </p>
         </div>
       </header>
@@ -168,7 +174,29 @@ export const SettingsPage: React.FC<{
             {Object.entries(centralSettings.providers || {}).filter(([,state]:any)=>apiGroup==='shared'?state.category==='shared':(state.tools||[]).includes(apiGroup)).map(([provider, state]: any) => <div className="ui-well ui-card-pad space-y-3" key={provider}><div className="flex items-start justify-between gap-3"><div><span className="ui-strong block">{provider.replaceAll('_',' ')}</span><span className="ui-meta">Used by {(state.tools||[]).join(', ')} · source: {state.source}</span></div><span className="ui-badge">{state.configured?'Configured':'Missing'}</span></div><label className="ui-meta block">Environment variable<input className="ui-input sc-mono mt-1" value={providerEnvNames[provider]||''} onChange={(event)=>setProviderEnvNames({...providerEnvNames,[provider]:event.target.value.toUpperCase()})}/></label><label className="ui-meta block">Replace credential<input className="ui-input mt-1" type="password" placeholder="Leave blank to keep the current key" value={providerSecrets[provider]||''} onChange={(event)=>setProviderSecrets({...providerSecrets,[provider]:event.target.value})}/></label><div className="flex gap-2"><button className="ui-btn ui-btn--primary" type="button" onClick={async()=>{await fetch(`/api/v1/settings/providers/${provider}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:providerSecrets[provider]||null,env_name:providerEnvNames[provider]})});setProviderSecrets({...providerSecrets,[provider]:''});void reloadSettings();}}>Save</button><button className="ui-btn ui-btn--ghost" type="button" onClick={async()=>{await fetch(`/api/v1/settings/providers/${provider}`,{method:'DELETE'});void reloadSettings();}}>Remove stored key</button></div></div>)}
           </div>}
 
-          {category === 'tools' && <div className="space-y-4"><div><h2 className="ui-h2">Tool configuration</h2><p className="ui-body mt-1">Every option is validated and applied to the copied engine on the next SecLyst restart.</p></div><div className="ui-tabs">{tools.map((tool)=><button type="button" className="ui-tab" aria-selected={selectedTool===tool.id} key={tool.id} onClick={()=>setSelectedTool(tool.id)}>{tool.shortName}</button>)}</div><div className="space-y-3">{Object.entries(centralSettings.tools?.[selectedTool]?.schema||{}).map(([name,definition]:any)=><label className="ui-well ui-card-pad block" key={name}><span className="ui-strong block">{definition.label}</span><span className="ui-meta block mt-1 mb-2">{definition.description}</span>{definition.type==='boolean'?<input type="checkbox" checked={Boolean(toolValues[name])} onChange={(event)=>setToolValues({...toolValues,[name]:event.target.checked})}/>:<input className="ui-input" type={definition.type==='integer'?'number':'text'} min={definition.min} max={definition.max} value={toolValues[name]??definition.default} onChange={(event)=>setToolValues({...toolValues,[name]:definition.type==='integer'?Number(event.target.value):event.target.value})}/>}<span className="ui-meta sc-mono block mt-2">{definition.env}</span></label>)}</div><div className="flex gap-2"><button className="ui-btn ui-btn--primary" type="button" onClick={async()=>{const response=await fetch(`/api/v1/settings/tools/${selectedTool}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:toolValues})});if(response.ok){onAddToast({type:'success',title:'Tool configuration saved',description:'Restart SecLyst to apply engine-level changes.'});void reloadSettings();}}}>Save {TOOLS_REGISTRY[selectedTool].shortName}</button><button className="ui-btn ui-btn--ghost" type="button" onClick={async()=>{await fetch(`/api/v1/settings/tools/${selectedTool}`,{method:'DELETE'});void reloadSettings();onAddToast({type:'info',title:'Defaults restored'});}}>Reset defaults</button></div></div>}
+          {category === 'tools' && <div className="space-y-4">
+            <div><h2 className="ui-h2">Tool configuration</h2><p className="ui-body mt-1">These are the settings each engine reads from its own configuration file, listed in the engine's own words. Seclyst validates them and hands them over when it starts the engine, so a change applies after a Seclyst restart. Listening addresses, storage paths and credentials stay with the supervisor and the API section.</p></div>
+            <div className="ui-tabs">{tools.map((tool)=><button type="button" className="ui-tab" aria-selected={selectedTool===tool.id} key={tool.id} onClick={()=>setSelectedTool(tool.id)}>{tool.shortName}</button>)}</div>
+            {Object.entries(toolGroups).map(([group, fields]) => (
+              <div className="space-y-2" key={group}>
+                <h3 className="ui-h3">{group}</h3>
+                {fields.map(([name, definition]: any) => (
+                  <label className="ui-well ui-card-pad block" key={name}>
+                    <span className="ui-strong block">{definition.label}</span>
+                    <span className="ui-meta block mt-1 mb-2">{definition.description}</span>
+                    {definition.type === 'boolean'
+                      ? <input type="checkbox" checked={Boolean(toolValues[name])} onChange={(event)=>setToolValues({...toolValues,[name]:event.target.checked})}/>
+                      : definition.options
+                        ? <select className="ui-input" value={String(toolValues[name] ?? definition.default)} onChange={(event)=>setToolValues({...toolValues,[name]:event.target.value})}>{definition.options.map((option: string)=><option key={option} value={option}>{option}</option>)}</select>
+                        : <input className="ui-input" type={definition.type === 'string' ? 'text' : 'number'} step={definition.type === 'number' ? '0.1' : undefined} min={definition.min} max={definition.max} value={toolValues[name] ?? definition.default} onChange={(event)=>setToolValues({...toolValues,[name]:definition.type === 'string' ? event.target.value : Number(event.target.value)})}/>}
+                    <span className="ui-meta sc-mono block mt-2">{definition.env}</span>
+                  </label>
+                ))}
+              </div>
+            ))}
+            <div className="flex gap-2"><button className="ui-btn ui-btn--primary" type="button" onClick={async()=>{const response=await fetch(`/api/v1/settings/tools/${selectedTool}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:toolValues})});if(response.ok){onAddToast({type:'success',title:'Tool configuration saved',description:'Restart SecLyst to apply engine-level changes.'});void reloadSettings();}else{const detail=await response.json().catch(()=>null);onAddToast({type:'error',title:'Tool configuration rejected',description:detail?.detail?.message||'One of the values is not accepted by the engine.'});}}}>Save {TOOLS_REGISTRY[selectedTool].shortName}</button><button className="ui-btn ui-btn--ghost" type="button" onClick={async()=>{await fetch(`/api/v1/settings/tools/${selectedTool}`,{method:'DELETE'});void reloadSettings();onAddToast({type:'info',title:'Defaults restored'});}}>Reset defaults</button></div>
+          </div>}
+
 
           {category === 'security' && (
             <div className="space-y-4">
