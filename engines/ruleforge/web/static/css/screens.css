@@ -169,11 +169,15 @@
   line-height: 1.65;
 }
 
+/* Three actions in a 479px column: two fit, the third dropped onto its own
+   row and sat there short and left-aligned, which read as a mistake rather
+   than a choice. Two columns with the third spanning both makes the shape
+   deliberate at every width. */
 .hero-actions {
   margin-top: var(--space-5);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
-  flex-wrap: wrap;
 }
 
 .hero-actions .btn {
@@ -182,6 +186,17 @@
   font-size: 15.5px;
   font-weight: 750;
   border-radius: var(--radius-md);
+  white-space: nowrap;
+}
+
+.hero-actions .btn:last-child {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .hero-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .hero-actions .btn.primary {

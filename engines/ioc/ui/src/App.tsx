@@ -279,7 +279,7 @@ export default function App() {
     <div className="min-h-screen bg-bg-primary text-text-primary">
       <div className="scanline-overlay" aria-hidden="true" />
       <nav
-        className="sticky top-0 z-50 border-b border-border bg-bg-secondary/85 backdrop-blur px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 relative"
+        className="sticky top-0 z-50 border-b border-border bg-bg-secondary/85 backdrop-blur px-6 py-3 flex flex-wrap items-center gap-x-6 gap-y-2"
         aria-label="Main navigation"
       >
         <a
@@ -291,7 +291,10 @@ export default function App() {
           IOC Lookup Platform
         </a>
 
-        <div className="flex-1 flex justify-center">
+        {/* Centred on the bar itself. `flex-1 justify-center` centred the tabs in
+            the space left over after the brand, which pushed them ~100px right of
+            the bar's centre line and off the line every other tool uses. */}
+        <div className="flex flex-1 justify-center sm:absolute sm:left-1/2 sm:flex-none sm:-translate-x-1/2">
           <div
             ref={navKeys.listRef}
             onKeyDown={navKeys.handleKeyDown}

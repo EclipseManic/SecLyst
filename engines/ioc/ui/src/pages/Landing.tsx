@@ -167,7 +167,7 @@ export default function Landing() {
                   <span className="term-cursor" aria-hidden="true" />
                 </div>
                 <div className="term-chrome text-xs text-text-secondary border-t border-border bg-bg-secondary">
-                  <span className="font-mono">â± 2.4s · 6 engines · 812 YARA rules</span>
+                  <span className="font-mono">2.4s · 6 engines · 812 YARA rules</span>
                   <span className="ml-auto flex items-center gap-2 font-mono text-green-400">
                     <span className="status-dot" />
                     live

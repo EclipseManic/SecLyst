@@ -504,6 +504,31 @@
       .empty-line-msg{color:var(--faint);font-style:italic}
       .empty-sections{margin-top:8px}
     }
+
+    /* ====================================================================
+       THE FRAME
+
+       The header is 76px tall, but `main` was given `calc(100vh - 72px)`.
+       The two numbers were written separately, so the page was 4px taller
+       than the window and the last line of every screen sat under the fold
+       with no way to scroll to it. A column that fills the viewport and
+       lets `main` take whatever is left cannot drift out of step with the
+       header again, whatever height the header ends up being.
+
+       The tab pair is centred on the bar rather than sitting after the
+       brand, so it lands on the same centre line as the other tools.
+       ==================================================================== */
+    .app-shell{display:flex;flex-direction:column;height:100vh;height:100dvh}
+    .topbar{flex:0 0 auto;border-bottom:1px solid var(--line)}
+    main{flex:1 1 auto;min-height:0;height:auto;overflow-y:auto}
+    @media (min-width:641px){
+      .tab-nav{position:absolute;left:50%;transform:translateX(-50%)}
+    }
+    @media (max-width:640px){
+      html,body{height:auto;overflow:visible}
+      .app-shell{height:auto;min-height:100vh}
+      main{height:auto;overflow:visible}
+    }
   </style>
 </head>
 <body>
