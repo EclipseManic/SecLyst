@@ -88,7 +88,10 @@
   min-height: 570px;
   width: 100%;
   margin: 0 auto;
-  padding: 72px 58px 62px;
+  /* The top bar is already 68px of clearance. The old 72px here stacked a
+     second header-sized gap under it, so the hero began a third of the way
+     down the screen with nothing in between. */
+  padding: var(--space-5) 58px 62px;
   overflow: hidden;
 }
 

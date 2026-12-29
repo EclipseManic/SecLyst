@@ -98,7 +98,10 @@
     .pf-shell{max-width:1240px;margin:0 auto;padding:0 clamp(24px,5vw,72px)}
 
     /* ---- hero ---- */
-    .pf-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.02fr) minmax(340px,.98fr);gap:clamp(36px,5vw,76px);align-items:center;padding:clamp(48px,6.5vw,96px) clamp(24px,5vw,72px) clamp(44px,5.5vw,72px)}
+    /* The top bar already separates the page from the window; the old 96px of
+       hero padding stacked a second bar's worth of empty space under it. */
+    .pf-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.02fr) minmax(340px,.98fr);gap:clamp(36px,5vw,76px);align-items:center;padding:clamp(16px,2vw,28px) clamp(24px,5vw,72px) clamp(44px,5.5vw,72px)}
+
     .pf-grid{position:absolute;inset:0;z-index:-2;background-image:linear-gradient(rgba(150,163,191,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(150,163,191,.055) 1px,transparent 1px);background-size:58px 58px;mask-image:radial-gradient(130% 110% at 22% 0%,#000 0%,transparent 68%);-webkit-mask-image:radial-gradient(130% 110% at 22% 0%,#000 0%,transparent 68%)}
     .pf-aurora{position:absolute;z-index:-1;border-radius:50%;filter:blur(96px);pointer-events:none}
     .pf-aurora--a{width:min(560px,60vw);height:min(560px,60vw);top:-240px;left:-140px;background:radial-gradient(circle,rgba(92,127,255,.7),transparent 68%);opacity:.5}
