@@ -353,6 +353,41 @@ The console's **Settings** screen shows, for every provider, which source the ke
 came from (environment, keyring, or the settings store) and never displays the
 secret itself.
 
+### Per-tool settings
+
+The **Tool configuration** section of that screen edits each engine's own settings
+from the console. What it offers is what the engine reads — nothing else:
+
+| Tool | Settings | Groups |
+| --- | --- | --- |
+| Malware Analyzer | 41 | Rate limits, timeouts, analysis, submission, polling, cache |
+| IOC Lookup | 19 | Safety, concurrency, deadlines, scoring, retention |
+| Event Analyzer | 8 | Viewing, limits, storage |
+| Phishing Detector | 6 | Limits, network |
+| RuleForge | 1 | Storage |
+
+Malware's schema is generated from `engines/malware/config.json` at import, with
+each field's type taken from the shipped value, so a key added to that file shows
+up on the screen and the two cannot drift apart.
+
+Values live in `data/settings.json` under `tools.<tool>`, and travel to the engine
+by whichever route it already reads:
+
+- **Environment** — the field's `env` is a variable the engine reads at startup,
+  and Seclyst sets it on the process it launches.
+- **Config file** — malware reads its JSON at import, so Seclyst merges the saved
+  values into the engine's shipped config and writes the result to
+  `data/malware/config.json`, then points the engine at that copy with
+  `SECLYST_MALWARE_CONFIG`. The tracked file in `engines/malware/` is never edited,
+  so a platform setting cannot dirty the repository or be lost on an engine update.
+
+A save is validated against the schema's types and choices and answered with `422`
+naming the refused value. `DELETE /api/v1/settings/tools/{tool}` clears a tool's
+saved values back to its defaults. `GET /api/v1/settings` drops any saved key that
+has left the schema, so a removed setting cannot come back as an unknown key on the
+next save. Engines read their configuration at startup, so a saved change applies on
+the next Seclyst start — reported as `restart_required` in the save response.
+
 ---
 
 ## Signing in
@@ -467,6 +502,12 @@ and respect `SECLYST_ARTIFACT_MAX_BYTES`.
 Provider credentials and per-tool configuration. Credentials are reported by
 source, so the API says whether a key came from the environment, the keyring, or
 the settings store, and never returns the secret itself.
+
+`GET` returns each tool's `schema` (every setting the engine reads, with its type,
+default, group, and the environment variable it maps to) beside its current
+`values`. A `PUT` is validated against that schema and returns
+`{ "tool", "values", "restart_required" }`; a rejected value comes back as `422`
+naming the field.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

@@ -1,6 +1,8 @@
+import importlib.util
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from seclyst_backend.api.settings import TOOL_SCHEMAS, engine_config_file, tool_environment
 from seclyst_backend.app import create_app
@@ -129,3 +131,48 @@ def test_saved_values_that_left_the_schema_are_dropped(tmp_path):
     assert values["max_batch_iocs"] == 50
     assert api.put("/api/v1/settings/tools/ioc", json={"values": values}).status_code == 200
     db.dispose()
+
+
+def test_a_saved_setting_reaches_the_engine_it_configures(tmp_path, monkeypatch):
+    """The whole chain, the way a restart walks it.
+
+    The earlier tests each cover one link. This one follows the value from the
+    screen to the file the engine opens: saved over HTTP, merged into the
+    engine's config at boot, written into the runtime directory, and handed to
+    the engine as SECLYST_MALWARE_CONFIG.
+    """
+    api, db = _client(tmp_path)
+    saved = api.put("/api/v1/settings/tools/malware", json={"values": {"timeouts.max_file_size": 5242880}})
+    assert saved.status_code == 200
+
+    from seclyst_backend import server
+
+    monkeypatch.setattr(server, "DATA", tmp_path / "data")
+    supervisor = server.Supervisor(7000)
+    env = supervisor._environment(supervisor.tools["malware"])
+
+    config = Path(env["SECLYST_MALWARE_CONFIG"])
+    written = json.loads(config.read_text(encoding="utf-8"))
+    assert written["timeouts"]["max_file_size"] == 5242880, "the saved value must reach the engine"
+    assert written["analysis"]["enrichment_depth"] == "deep", "an option nobody touched keeps the engine's value"
+
+    shipped = json.loads((ENGINES / "malware" / "config.json").read_text(encoding="utf-8"))
+    assert shipped["timeouts"]["max_file_size"] == 152428800, "the engine's tracked config must not be edited"
+    db.dispose()
+
+
+def test_the_malware_engine_reads_the_platforms_copy(tmp_path, monkeypatch):
+    """The engine's own web limit comes from the file Seclyst hands it."""
+    pytest.importorskip("flask", reason="the engine needs its own runtime installed")
+    shipped = json.loads((ENGINES / "malware" / "config.json").read_text(encoding="utf-8"))
+    shipped["timeouts"]["max_file_size"] = 5242880
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(shipped), encoding="utf-8")
+
+    monkeypatch.setenv("SECLYST_MALWARE_CONFIG", str(config))
+    monkeypatch.setenv("SECLYST_MALWARE_DATA_DIR", str(tmp_path / "engine-data"))
+    spec = importlib.util.spec_from_file_location("malware_engine_run", ENGINES / "malware" / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.MAX_UPLOAD_BYTES == 5242880

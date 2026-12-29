@@ -220,6 +220,33 @@ Secrets can live in your OS keyring instead of `.env`:
 The **Settings** screen shows which source each key came from. Full details are in
 [DETAILS.md](DETAILS.md#configuration-and-credentials).
 
+### Per-tool settings
+
+The same screen's **Tool configuration** section edits each engine's own settings
+from the console, so you do not have to hand-edit an engine's file. Every field is
+one the engine actually reads:
+
+| Tool | Settings | Groups |
+| --- | --- | --- |
+| Malware Analyzer | 41 | Rate limits, timeouts, analysis, submission, polling, cache |
+| IOC Lookup | 19 | Safety, concurrency, deadlines, scoring, retention |
+| Event Analyzer | 8 | Viewing, limits, storage |
+| Phishing Detector | 6 | Limits, network |
+| RuleForge | 1 | Storage |
+
+Malware's list is generated from `engines/malware/config.json`, so a key added
+there appears on the screen without a second list to keep in step. Because that
+engine reads its config at import, Seclyst writes the merged file to
+`data/malware/config.json` and points the engine at it with
+`SECLYST_MALWARE_CONFIG`; the tracked file in `engines/` is never edited. Every
+other tool takes its settings as environment variables on the process Seclyst
+starts.
+
+Saved values are validated against the engine's own types and choices — a bad
+value is rejected with the field named, not silently ignored. **Reset defaults**
+clears a tool's saved values. A change applies on the next Seclyst start, which
+the save response reports as `restart_required`.
+
 ## Project layout
 
 | Path | What lives there |
