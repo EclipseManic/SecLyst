@@ -44,10 +44,36 @@ h1{font-size:1.15rem;margin:0 0 .5rem}p{margin:.35rem 0;color:#9da7b3}</style>
 </main></body></html>"""
 
 
+def report_activity(message: str) -> None:
+    """Emit a fixed operation label, never evidence or exception text."""
+    if required_token():
+        try:
+            print("SECLYST_EVENT " + message, flush=True)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
+def report_response(path: str, status: int) -> None:
+    operation = {"/api/inspect": "Inspection", "/api/scan": "Scan", "/api/analyze": "Analysis",
+                 "/api/upload": "Upload", "/api/lookup": "Lookup", "/api/batch": "Batch",
+                 "/api/batch/upload": "Batch"}.get(path)
+    if operation and status >= 400:
+        outcome = "failed" if status >= 500 else "rejected"
+        report_activity(f"{operation} {outcome} HTTP {status}")
+    elif operation == "Inspection" and 200 <= status < 300:
+        report_activity("Inspection completed")
+
+
 def install_flask_access(app) -> None:
     if not required_token():
         return
     from flask import jsonify, make_response, redirect, request
+
+    @app.after_request
+    def record_analysis_status(response):
+        if request.method == "POST":
+            report_response(request.path, response.status_code)
+        return response
 
     @app.before_request
     def require_seclyst_access():

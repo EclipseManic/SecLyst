@@ -451,6 +451,7 @@ EXPR_TYPES: Final[tuple[type, ...]] = (
 #: quietly classified things as portable that are not.
 LOCAL_FUNCTIONS: Final[frozenset[str]] = frozenset({
     # pure computation over arguments
+    "case", "parse_json", "member_path",
     "cidr_contains", "starts_with", "ends_with", "contains", "contains_any",
     "contains_all",
     "is_empty", "not_empty", "is_null", "is_not_null", "coalesce", "lower",

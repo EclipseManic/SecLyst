@@ -9,12 +9,14 @@ runs its normal pipeline and the finished record shows up in the activity feed.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 router = APIRouter(prefix="/api/v1/intake", tags=["intake"])
+logger = logging.getLogger(__name__)
 
 MAX_FILES = 25
 MAX_TOTAL_BYTES = 100 * 1024 * 1024
@@ -41,7 +43,12 @@ FILE_TARGETS: dict[str, FileTarget] = {
 # These engines analyse text, not evidence files.
 TEXT_TOOLS = {
     "ioc": "IOC Lookup takes an indicator as text, not a file.",
-    "ruleforge": "RuleForge takes a rule as text, not a file.",
+    "ruleforge": "Open RuleForge and choose Validate to import your logs and rule together.",
+}
+TOOL_LABELS = {
+    "malware": "Malware Analyzer",
+    "phishing": "Phishing Mail Detector",
+    "events": "Event Analyzer",
 }
 
 
@@ -156,13 +163,21 @@ async def intake(
                         record["message"] = _engine_message(response)
                         rejected.append(record)
     except httpx.HTTPError as exc:
+        logger.warning("[UI] %s could not reach its analysis engine.", TOOL_LABELS[tool])
         raise HTTPException(
             status_code=502,
             detail={"code": "engine_unreachable", "message": f"Could not reach the {tool} engine: {exc}"},
         ) from exc
 
     if not accepted:
+        logger.warning("[UI] %s rejected the uploaded evidence.", TOOL_LABELS[tool])
         message = rejected[0].get("message", "The engine rejected the upload.") if rejected else "The engine rejected the upload."
         raise HTTPException(status_code=502, detail={"code": "intake_rejected", "message": message})
 
+    logger.info(
+        "[UI] %s accepted analysis for %d file(s); rejected %d.",
+        TOOL_LABELS[tool],
+        len(accepted),
+        len(rejected),
+    )
     return {"tool": tool, "started": len(accepted), "accepted": accepted, "rejected": rejected}

@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from seclyst_backend.api.settings import TOOL_SCHEMAS, engine_config_file, tool_environment
 from seclyst_backend.app import create_app
+from seclyst_backend.config import malware_engine_dir
 from seclyst_backend.database.session import Database
 from seclyst_backend.jobs.service import JobService
 
@@ -52,7 +53,8 @@ ENGINES = Path(__file__).resolve().parent.parent / "engines"
 
 def engine_source(tool: str) -> str:
     parts = []
-    for path in (ENGINES / tool).rglob("*.py"):
+    engine_dir = malware_engine_dir() if tool == "malware" else ENGINES / tool
+    for path in engine_dir.rglob("*.py"):
         if {"tests", "test", "__pycache__"} & set(path.parts):
             continue
         parts.append(path.read_text(encoding="utf-8", errors="ignore"))
@@ -68,7 +70,7 @@ def test_every_offered_setting_is_read_by_its_engine():
 
 
 def test_malware_settings_are_the_engines_own_config_keys():
-    config = json.loads((ENGINES / "malware" / "config.json").read_text(encoding="utf-8"))
+    config = json.loads((malware_engine_dir() / "config.json").read_text(encoding="utf-8"))
     schema = TOOL_SCHEMAS["malware"]
     for section in ("rate_limits", "timeouts", "analysis"):
         for key in config[section]:
@@ -147,16 +149,17 @@ def test_a_saved_setting_reaches_the_engine_it_configures(tmp_path, monkeypatch)
 
     from seclyst_backend import server
 
-    monkeypatch.setattr(server, "DATA", tmp_path / "data")
-    supervisor = server.Supervisor(7000)
+    supervisor = server.Supervisor(7000, data_dir=tmp_path / "data")
     env = supervisor._environment(supervisor.tools["malware"])
 
     config = Path(env["SECLYST_MALWARE_CONFIG"])
     written = json.loads(config.read_text(encoding="utf-8"))
     assert written["timeouts"]["max_file_size"] == 5242880, "the saved value must reach the engine"
-    assert written["analysis"]["enrichment_depth"] == "deep", "an option nobody touched keeps the engine's value"
+    shipped = json.loads((malware_engine_dir() / "config.json").read_text(encoding="utf-8"))
+    assert written["analysis"]["enrichment_depth"] == shipped["analysis"]["enrichment_depth"], (
+        "an option nobody touched keeps the engine's value"
+    )
 
-    shipped = json.loads((ENGINES / "malware" / "config.json").read_text(encoding="utf-8"))
     assert shipped["timeouts"]["max_file_size"] == 152428800, "the engine's tracked config must not be edited"
     db.dispose()
 
@@ -164,14 +167,16 @@ def test_a_saved_setting_reaches_the_engine_it_configures(tmp_path, monkeypatch)
 def test_the_malware_engine_reads_the_platforms_copy(tmp_path, monkeypatch):
     """The engine's own web limit comes from the file Seclyst hands it."""
     pytest.importorskip("flask", reason="the engine needs its own runtime installed")
-    shipped = json.loads((ENGINES / "malware" / "config.json").read_text(encoding="utf-8"))
+    engine_dir = malware_engine_dir()
+    shipped = json.loads((engine_dir / "config.json").read_text(encoding="utf-8"))
     shipped["timeouts"]["max_file_size"] = 5242880
     config = tmp_path / "config.json"
     config.write_text(json.dumps(shipped), encoding="utf-8")
 
     monkeypatch.setenv("SECLYST_MALWARE_CONFIG", str(config))
     monkeypatch.setenv("SECLYST_MALWARE_DATA_DIR", str(tmp_path / "engine-data"))
-    spec = importlib.util.spec_from_file_location("malware_engine_run", ENGINES / "malware" / "run.py")
+    monkeypatch.syspath_prepend(str(engine_dir))
+    spec = importlib.util.spec_from_file_location("malware_engine_run", engine_dir / "run.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 

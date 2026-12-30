@@ -1024,7 +1024,11 @@ async function loadAndRender(scanId){
     const payload=data.payload||data;
     renderResults(payload,{fromHistory:true});
     currentHistoryId=scanId;
-  }catch(e){renderError("Failed to load scan: " + e.message)}
+  }catch(e){
+    localStorage.removeItem("lastScanId");
+    currentHistoryId=null;
+    renderDashboard();
+  }
 }
 function renderFileSwitcherFromData(items){
   if(!fileSwitcherMenu||!fileSwitcherLabel||!fileDeleteBtn)return;

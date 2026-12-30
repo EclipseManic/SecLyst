@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .api.auth import router as auth_router
@@ -24,6 +26,33 @@ from .jobs.service import JobService
 # sign in) and the liveness probe. Every other /api/ path is gated when auth is
 # enabled.
 _AUTH_PUBLIC_PREFIX = "/api/v1/auth/"
+logger = logging.getLogger(__name__)
+
+_UI_PAGE_LABELS = {
+    "home": "Dashboard",
+    "activity": "Activity",
+    "settings": "Settings",
+    "ioc": "IOC Lookup",
+    "malware": "Malware Analyzer",
+    "phishing": "Phishing Mail Detector",
+    "events": "Event Analyzer",
+    "ruleforge": "RuleForge",
+}
+
+
+class UINavigationEvent(BaseModel):
+    page: Literal["home", "activity", "settings", "ioc", "malware", "phishing", "events", "ruleforge"]
+    main_tab: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_-]+$")
+
+
+def ui_navigation_message(event: UINavigationEvent) -> str:
+    page = _UI_PAGE_LABELS[event.page]
+    tab = (
+        f" > {event.main_tab.replace('_', ' ').title()}"
+        if event.main_tab and event.page in {"ioc", "malware", "phishing", "events", "ruleforge"}
+        else ""
+    )
+    return f"[UI] Opened {page}{tab}."
 
 
 def create_app(
@@ -55,6 +84,11 @@ def create_app(
     app.include_router(runs_router)
     app.include_router(intake_router)
     app.include_router(settings_router)
+
+    @app.post("/api/v1/ui/navigation")
+    def log_ui_navigation(event: UINavigationEvent) -> dict[str, str]:
+        logger.info(ui_navigation_message(event))
+        return {"status": "logged"}
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

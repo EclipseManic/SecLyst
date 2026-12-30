@@ -116,3 +116,18 @@ def test_static_path_traversal_is_refused(platform) -> None:
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(base_url + "/%2e%2e/README.md", timeout=5)
     assert error.value.code == 403
+
+
+@pytest.mark.integration
+def test_ui_navigation_is_logged_by_the_shell_server(platform, caplog) -> None:
+    _supervisor, base_url = platform
+    request = urllib.request.Request(
+        base_url + "/api/v1/ui/navigation",
+        data=json.dumps({"page": "ruleforge", "main_tab": "testbench"}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with caplog.at_level("INFO", logger="seclyst_backend.app"):
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert json.loads(response.read().decode("utf-8")) == {"status": "logged"}
+    assert "[UI] Opened RuleForge > Testbench." in caplog.text

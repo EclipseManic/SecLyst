@@ -29,11 +29,19 @@ def main() -> int:
     if npm is None:
         raise SystemExit("npm is required for Seclyst verification.")
 
+    # The IOC root endpoint serves the built UI. Build before testing a clean checkout.
+    run([npm, "run", "build"], ROOT / "engines" / "ioc" / "ui")
     run([python, "-m", "pytest", "-q", "--cov=seclyst_backend", "--cov-report=term-missing"])
     run([
         python, "-m", "ruff", "check",
         "seclyst_backend", "scripts", "tests",
         "engines/malware/run.py", "engines/malware/tests/test_seclyst_defaults.py",
+        "engines/malware/setup_environment.py", "engines/malware/modules/archive_support.py",
+        "engines/malware/tests/test_archive_support.py",
+        "engines/malware/tests/test_logging_and_submission.py",
+        "engines/malware/tests/test_scan_cancel.py",
+        "engines/malware/tests/test_setup_environment.py",
+        "engines/malware/tests/test_zip_pipeline.py",
         "engines/phishing/run.py", "engines/phishing/core/database.py",
         "engines/phishing/tests/test_seclyst_contract.py",
         "engines/ioc/app/backend/main.py", "engines/ruleforge/web/api.py",
@@ -48,8 +56,6 @@ def main() -> int:
     run([npm, "run", "build"], ROOT / "web")
     run([npm, "test"], ROOT / "engines" / "ioc" / "ui")
     run([npm, "run", "lint"], ROOT / "engines" / "ioc" / "ui")
-    run([npm, "run", "build"], ROOT / "engines" / "ioc" / "ui")
-
     if not args.skip_audit:
         run([python, "-m", "pip_audit", "-r", "requirements.txt"])
         run([npm, "audit"], ROOT / "web")

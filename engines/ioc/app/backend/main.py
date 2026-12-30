@@ -78,12 +78,16 @@ from app.backend.logger import configure_logging, describe_exception, get_logger
 
 try:
     from seclyst_backend.integration.client import EngineControlClient
+    from seclyst_backend.integration.access import report_activity
 except ImportError:
     EngineControlClient = None
 
+    def report_activity(_message):
+        pass
+
 _seclyst_control = EngineControlClient("ioc") if EngineControlClient else None
 try:
-    from seclyst_backend.integration.access import COOKIE_NAME, clean_bootstrap_url, required_token, valid
+    from seclyst_backend.integration.access import COOKIE_NAME, clean_bootstrap_url, required_token, valid, report_response
 except ImportError:
     COOKIE_NAME = "seclyst_access"
     def clean_bootstrap_url(value):
@@ -120,11 +124,17 @@ async def _run_queued_lookup(*args, **kwargs) -> None:
     global _pending_lookups
     task_id = kwargs.get("task_id")
     started = False
+    outcome = "failed"
+    report_activity("Lookup started")
     try:
         async with _get_lookup_semaphore():
             started = True
             await run_analysis(*args, **kwargs)
+            from app.backend.pipeline import get_task
+            state = get_task(task_id)
+            outcome = {"done": "completed", "cancelled": "cancelled"}.get(getattr(state, "status", None), "failed")
     except asyncio.CancelledError:
+        outcome = "cancelled"
         if task_id and not started:
             # Cancelled while still queued: run_analysis never ran, so give
             # the registered pending task its terminal state here.
@@ -143,6 +153,7 @@ async def _run_queued_lookup(*args, **kwargs) -> None:
                 task.error = describe_exception(exc, limit=200)
                 task.progress = 100.0
     finally:
+        report_activity("Lookup " + outcome)
         _pending_lookups = max(0, _pending_lookups - 1)
 
 
@@ -336,7 +347,10 @@ async def seclyst_access_middleware(request: Request, call_next):
     supplied = request.headers.get("X-SecLyst-Access") or request.cookies.get(COOKIE_NAME)
     if not valid(supplied):
         return _access_denied(request)
-    return await call_next(request)
+    response = await call_next(request)
+    if request.method == "POST":
+        report_response(request.url.path, response.status_code)
+    return response
 
 
 def _configured_origins() -> tuple[str, ...]:
@@ -1582,6 +1596,18 @@ class BatchRequest(BaseModel):
     concurrency: Optional[int] = None
 
 
+def _report_batch(batch):
+    if batch.run_task is None:
+        return
+    report_activity("Batch started")
+
+    def finished(task):
+        status = "cancelled" if task.cancelled() else batch.status
+        report_activity("Batch " + {"done": "completed", "cancelled": "cancelled"}.get(status, "failed"))
+
+    batch.run_task.add_done_callback(finished)
+
+
 @app.post("/api/batch", response_model=BatchStatusResponse)
 async def start_batch(body: BatchRequest, db: AsyncSession = Depends(get_db)):
     if not body.iocs:
@@ -1593,6 +1619,7 @@ async def start_batch(body: BatchRequest, db: AsyncSession = Depends(get_db)):
     try:
         batch = start_batch_analysis(body.iocs, fp_overrides=fp_overrides,
                                      timeout=body.timeout, concurrency=body.concurrency)
+        _report_batch(batch)
         await _persist_batch(batch, required=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1629,6 +1656,7 @@ async def upload_batch_file(file: UploadFile = File(...), db: AsyncSession = Dep
 
         fp_overrides = await _fetch_fp_overrides(db)
         batch = start_batch_analysis(iocs, fp_overrides=fp_overrides)
+        _report_batch(batch)
         await _persist_batch(batch, required=True)
         return BatchStatusResponse(batch_id=batch.batch_id, total=batch.total, status=batch.status)
     except HTTPException:

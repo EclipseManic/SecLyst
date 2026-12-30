@@ -17,7 +17,12 @@ or a design render.
 | `tool-malware.png` | Malware Analyzer: payload analysis and indicator reporting |
 | `tool-phishing.png` | Phishing Detector: mail forensics and sender authentication |
 | `tool-events.png` | Event Analyzer: EVTX search and Sigma hunting |
-| `tool-ruleforge.png` | RuleForge: detection rule authoring and translation |
+| `tool-ruleforge.png` | RuleForge Home with an interactive Sigma example |
+| `ruleforge-report.png` | Validation results with a synthetic SIEM disagreement |
+
+To reproduce the RuleForge report, follow the [recorded SIEM example](../engines/ruleforge/README.md#compare-with-recorded-siem-outcomes).
+Capture the results with the outcome filter set to **All cases**. Use the sample
+files to keep private logs out of the gallery.
 
 ### Regenerating
 

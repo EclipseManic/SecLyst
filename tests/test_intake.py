@@ -154,15 +154,17 @@ def test_malware_forwards_one_run_per_file(
 
 
 def test_phishing_forwards_email_field_and_same_origin_header(
-    client: TestClient, fake_http: type[FakeAsyncClient]
+    client: TestClient, fake_http: type[FakeAsyncClient], caplog: pytest.LogCaptureFixture
 ) -> None:
-    response = client.post(
-        "/api/v1/intake",
-        data={"tool": "phishing"},
-        files={"files": ("mail.eml", b"From: x", "message/rfc822")},
-    )
+    with caplog.at_level("INFO", logger="seclyst_backend.api.intake"):
+        response = client.post(
+            "/api/v1/intake",
+            data={"tool": "phishing"},
+            files={"files": ("mail.eml", b"From: x", "message/rfc822")},
+        )
     assert response.status_code == 200
     assert response.json()["started"] == 1
+    assert "[UI] Phishing Mail Detector accepted analysis for 1 file(s); rejected 0." in caplog.text
 
     call = fake_http.calls[0]
     assert call["url"] == "http://127.0.0.1:7104/api/analyze"

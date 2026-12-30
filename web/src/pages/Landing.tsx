@@ -161,7 +161,7 @@ const TOOL_QUESTIONS: Record<ToolId, string> = {
   phishing: 'Is this email a fake, and where does it lead?',
   ioc: 'Have we seen this indicator before, and what is it?',
   events: 'Did any of this happen on our own machines?',
-  ruleforge: 'How do I catch this the next time it happens?'
+  ruleforge: 'Does my detection rule catch this activity?'
 };
 
 const WORKFLOW: { step: string; title: string; desc: string; tools: ToolId[] }[] = [
@@ -179,8 +179,8 @@ const WORKFLOW: { step: string; title: string; desc: string; tools: ToolId[] }[]
   },
   {
     step: '03',
-    title: 'Hunt, then detect',
-    desc: 'Search your own logs for the same behaviour, then write the rule that catches it before it happens again.',
+    title: 'Hunt, then validate',
+    desc: 'Search your own logs for the same behaviour, then replay those events against your detection rule.',
     tools: ['events', 'ruleforge']
   }
 ];
@@ -565,7 +565,7 @@ export const LandingPage: React.FC<{
       <section className="ov-block" data-reveal aria-labelledby="ov-flow-title">
         <div className="ov-block-head">
           <h2 className="ov-block-title" id="ov-flow-title">
-            From alert to detection rule
+            From alert to rule validation
           </h2>
           <p className="ov-block-sub">Three stages, five tools, nothing re-typed between them.</p>
         </div>
@@ -733,7 +733,7 @@ export const LandingPage: React.FC<{
             }}>Open {TOOLS_REGISTRY[selectedTool].shortName} and start</button>
             <span className="ui-meta">Selected files remain local. The specialist tool opens with its original workflow.</span>
           </div>
-          <div className="premium-ruleforge-link"><span><strong>Working with an existing rule?</strong> Import, translate, tune, or validate it in RuleForge.</span><button className="ui-btn ui-btn--ghost" type="button" onClick={() => onNavigate('ruleforge')}>Open RuleForge</button></div>
+          <div className="premium-ruleforge-link"><span><strong>Working with an existing rule?</strong> Replay your logs and inspect the results in RuleForge.</span><button className="ui-btn ui-btn--ghost" type="button" onClick={() => onNavigate('ruleforge')}>Open RuleForge</button></div>
         </div>
       </section>
 

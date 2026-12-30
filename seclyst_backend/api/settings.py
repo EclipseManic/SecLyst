@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..config import malware_engine_dir
 from ..providers.credentials import CredentialStore, PROVIDER_ENV_KEYS
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
@@ -51,17 +52,15 @@ def field(
 
 
 # ── Malware ───────────────────────────────────────────────────────────────
-# Malware keeps every runtime option in `engines/malware/config.json` and reads
-# that file at import. This schema is generated from the file itself, so the
-# Settings screen can only offer an option the engine actually reads, and a key
-# added to the file shows up here without a second list to keep in step.
-# MALWARE_META only supplies the words; the type comes from the shipped value.
+# Malware keeps every runtime option in the selected analyzer's `config.json`
+# and reads that file at import. The schema is generated from it, so Settings
+# only offers options the engine reads and new keys need no duplicate list.
+# MALWARE_META supplies labels; field types come from the selected config.
 #
 # The four provider blocks in that file hold API keys and are deliberately not
 # part of this schema: credentials belong in the API section, not here.
 
-ROOT = Path(__file__).resolve().parents[2]
-MALWARE_CONFIG = ROOT / "engines" / "malware" / "config.json"
+MALWARE_CONFIG = malware_engine_dir() / "config.json"
 
 MALWARE_SECTIONS = {
     "rate_limits": "Provider pacing",
@@ -677,7 +676,7 @@ TOOL_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
             "History directory",
             "string",
             "",
-            "Where RuleForge keeps its rule history. Empty uses Seclyst's runtime data directory.",
+            "Where RuleForge stores datasets, validation reports and rule history. Empty uses Seclyst's runtime data directory.",
             "RULEFORGE_HOME",
             "Storage",
         ),

@@ -40,6 +40,7 @@ import argparse
 import socket
 import subprocess
 import sys
+import os
 import threading
 import time
 import webbrowser
@@ -58,20 +59,22 @@ DEFAULT_PORT = 8765
 PORT_ATTEMPTS = 20
 
 HELP = """\
-RuleForge -- a detection rule workbench for enterprise SIEM rules.
+RuleForge -- local detection rule validation and replay.
 
     python run.py                  start the browser workbench (default)
     python run.py serve --port N   start it on a specific port
     python run.py verify           run the test suite, then the corpus sweep
     python run.py corpus [args]    sweep every dialect's corpus rules
 
-Every other command is the engine CLI, unchanged:
+Local rule inspection and replay:
 
     python run.py dialects
     python run.py check     sigma    rule.yml
     python run.py explain   sigma    rule.yml
-    python run.py convert   sigma sentinel rule.yml
     python run.py test      sigma    rule.yml events.jsonl
+
+Additional engine utilities:
+    python run.py convert   sigma sentinel rule.yml
     python run.py propose   samples.jsonl --target sigma
 
 Exit codes: 0 the work succeeded, 1 a rule was refused or a conversion lost
@@ -142,18 +145,18 @@ def _serve(argv: list[str]) -> int:
     # nobody where the workbench went.
     lines = [
         "",
-        "  RuleForge -- Detection Rule Workbench",
+        "  RuleForge -- Detection Rule Validation",
         f"  {url}",
     ]
     if bound != args.port:
         lines.append(f"  (port {args.port} was busy, so this is on {bound})")
     lines += [
         "",
-        "  Eight dialects, one rule model, standard library only.",
+        "  Open Validate to replay an existing rule against recorded logs.",
         "  Ctrl+C to stop.",
         "",
     ]
-    print("\n".join(lines), flush=True)
+    print("\n".join(lines), flush=True, file=sys.stderr if os.getenv("SECLYST_ACCESS_TOKEN") else sys.stdout)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(
             f"  WARNING: bound to {args.host}, which is not loopback. This\n"
@@ -198,8 +201,8 @@ def _verify(_argv: list[str]) -> int:
         "test suite",
     )
     status = max(status, _run(
-        [sys.executable, str(ROOT / "corpus" / "run_corpus.py")],
-        "corpus sweep",
+        [sys.executable, str(ROOT / "corpus" / "run_corpus.py"), "--cross"],
+        "corpus sweep (cross-dialect)",
     ))
     print()
     print("  All checks passed." if status == 0

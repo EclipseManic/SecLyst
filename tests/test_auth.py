@@ -143,6 +143,16 @@ def test_control_plane_is_open_when_auth_is_not_attached(tmp_path) -> None:
     assert status == {"required": False, "configured": True, "authenticated": True}
 
 
+def test_ui_navigation_is_written_as_readable_activity(tmp_path, caplog) -> None:
+    api = make_client(tmp_path, auth=None)
+
+    with caplog.at_level("INFO", logger="seclyst_backend.app"):
+        response = api.post("/api/v1/ui/navigation", json={"page": "phishing", "main_tab": "analysis"})
+
+    assert response.status_code == 200
+    assert "[UI] Opened Phishing Mail Detector > Analysis." in caplog.text
+
+
 def test_disabled_auth_leaves_the_api_open(tmp_path) -> None:
     auth = AuthService(tmp_path / "data", enabled=False)
     api = make_client(tmp_path, auth=auth)

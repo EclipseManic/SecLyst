@@ -135,7 +135,7 @@ export function Login({
           <p className="auth-hint ui-meta">
             {isSetup
               ? 'Minimum 12 characters. There is no recovery address: this machine is the recovery.'
-              : 'Forgot it? Stop Seclyst, delete data/auth.json, and start again to set a new one.'}
+              : 'There is no default password. On a fresh workspace, you create one on first launch. This workspace already has one set, so ask whoever configured it. To reset it, stop Seclyst and remove data/auth.json, then restart. Your investigations are not deleted.'}
           </p>
         </form>
       </section>

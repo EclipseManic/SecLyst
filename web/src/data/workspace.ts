@@ -159,25 +159,22 @@ export const TOOLS_REGISTRY: Record<ToolId, ToolDefinition> = {
     name: 'RuleForge',
     shortName: 'RuleForge',
     hotkey: '5',
-    tagline: 'Cross-SIEM detection engineering with explicit translation refusals.',
-    description: 'Author, translate, tune, and test detection logic across supported SIEM dialects using a deterministic evaluation engine.',
+    tagline: 'Replay logs and verify detection rules.',
+    description: 'Test existing rules against recorded events, inspect missed detections and compare saved runs.',
     accentFrom: '#14b8a6',
     accentTo: '#10b981',
     defaultPort: 7105,
     capabilities: [
       'Multiple SIEM query and rule dialects',
-      'Visual pipeline and condition editing',
+      'Event and scenario replay',
       'Three-valued sample evaluation',
-      'Rule synthesis, linting, and history'
+      'Field coverage, regression comparisons and reports'
     ],
-    mainTabs: [{ id: 'overview', label: 'Overview' }, { id: 'workshop', label: 'Workshop' }],
+    mainTabs: [{ id: 'overview', label: 'Overview' }, { id: 'workshop', label: 'Validate' }],
     subTabs: [
-      { id: 'author', label: 'Author' },
-      { id: 'tune', label: 'Tune' },
-      { id: 'debug', label: 'Debug' },
-      { id: 'understand', label: 'Understand' },
-      { id: 'history', label: 'History' },
-      { id: 'dialects', label: 'Dialects' }
+      { id: 'testbench', label: 'Testbench' },
+      { id: 'datasets', label: 'Datasets' },
+      { id: 'receipts', label: 'Reports' }
     ]
   }
 };

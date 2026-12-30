@@ -12,7 +12,9 @@ import { mount } from './ui/dom.js';
 import * as api from './core/api.js';
 import { saveVersionNow } from './screens/versions.js';
 
+import * as library from './screens/library.js';
 import * as home from './screens/home.js';
+import * as testbench from './screens/testbench.js';
 import * as details from './screens/details.js';
 import * as source from './screens/source.js';
 import * as conditions from './screens/conditions.js';
@@ -23,20 +25,26 @@ import * as datasets from './screens/datasets.js';
 import * as receipts from './screens/receipts.js';
 import * as versions from './screens/versions.js';
 import * as explain from './screens/explain.js';
-
-window.addEventListener('keydown', (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'm') {
-    event.preventDefault();
-    window.parent.postMessage({ protocol: 'seclyst-tool/v1', tool: 'ruleforge', type: 'command.open', payload: {}, message_id: crypto.randomUUID() }, '*');
-  }
-}, true);
 import * as draft from './screens/draft.js';
 import * as reference from './screens/reference.js';
 import * as health from './screens/health.js';
 
+window.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'm') {
+    event.preventDefault();
+    window.parent.postMessage({
+      protocol: 'seclyst-tool/v1',
+      tool: 'ruleforge',
+      type: 'command.open',
+      payload: {},
+      message_id: crypto.randomUUID(),
+    }, '*');
+  }
+}, true);
+
 const SCREENS = {
-  home, details, source, conditions, stages, preview, test,
-  datasets, receipts, versions, explain, draft, reference, health,
+  home, testbench, details, source, conditions, stages, preview, test,
+  datasets: library, receipts: library, versions, explain, draft, reference, health,
 };
 
 let lastHash = null;
@@ -46,6 +54,7 @@ function render() {
   const fresh = hash !== lastHash;
   lastHash = hash;
   const route = parse(hash);
+  document.body.dataset.screen = route.name;
   const screen = SCREENS[route.name] || SCREENS.home;
   state.ui.screen = route.name;
 
@@ -66,7 +75,7 @@ function render() {
 
   refreshShell(route);
   document.title = route.view === 'home'
-    ? 'RuleForge \u2014 a workbench for detection rules'
+    ? 'RuleForge \u2014 detection validation'
     : byName(route.name).label + ' \u00b7 RuleForge';
 }
 
@@ -126,16 +135,20 @@ async function seedExample() {
   }, { context: 'boot' });
 }
 
-async function boot() {
+function boot() {
   const restored = restoreDraft();
   bindShell({
     onSaveVersion: () => saveVersionNow(),
     onPing: () => ping(),
     onTargetChange: () => rerender(),
   });
-  if (!window.location.hash) window.history.replaceState(null, '', '#/');
-  if (restored) render();
-  else await seedExample();
+  const reportId = new URLSearchParams(window.location.search).get('report');
+  if (/^[1-9][0-9]*$/.test(reportId || '')) {
+    window.history.replaceState(null, '', window.location.pathname + '#/studio/testbench/' + reportId);
+  }
+  if (!window.location.hash) window.location.hash = '#/';
+  render();
+  if (!restored && parse(window.location.hash).view === "studio" && byName(state.ui.screen).step) seedExample();
 
   attempt(async () => {
     const data = await api.dialects();
@@ -158,7 +171,7 @@ async function boot() {
     state.cache.datasets = datasets.datasets || [];
     state.cache.runs = runs.test_runs || [];
     state.cache.versions = versions.entries || [];
-    refreshShell();
+    rerender();
   }, { context: 'boot' });
 
   /* The operator list and the code list come from the engine, never from a

@@ -53,8 +53,12 @@ from core.database import init_db, save_scan, get_scan, list_scans, delete_scan,
 
 try:
     from seclyst_backend.integration.client import EngineControlClient
+    from seclyst_backend.integration.access import report_activity
 except ImportError:  # Standalone engine mode outside the SecLyst repository.
     EngineControlClient = None
+
+    def report_activity(_message):
+        pass
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -270,6 +274,7 @@ def _run_urlscan_enrichment(url_records, header_findings, original_name):
 
 def _run_analysis(task_id, file_path, original_name, use_external, resolve_redirects):
     try:
+        report_activity("Analysis started")
         _update_step(task_id, "upload", "done")
         _update_step(task_id, "parse", "in_progress")
 
@@ -435,9 +440,11 @@ def _run_analysis(task_id, file_path, original_name, use_external, resolve_redir
 
         _update_step(task_id, "complete", "done")
         _set_result(task_id, result, result_ref=f"engine://phishing/scans/{history_id}")
+        report_activity("Analysis completed")
 
     except Exception as exc:
         logger.exception("Background analysis failed")
+        report_activity("Analysis failed")
         _set_error(task_id, str(exc))
     finally:
         if file_path and os.path.exists(file_path):

@@ -42,8 +42,8 @@ export function ToolDock({
     const handleMessage = (event: MessageEvent) => {
       const message = parseToolBridgeMessage(event.data);
       if (!message || !mountedTools.includes(message.tool)) return;
-      const frameWindow = frames.current[message.tool]?.contentWindow ?? null;
-      if (!isTrustedToolMessage(event, endpoints[message.tool], frameWindow)) return;
+      const frame = frames.current[message.tool];
+      if (!frame || !isTrustedToolMessage(event, frame.src, frame.contentWindow)) return;
       onBridgeMessage?.(message);
     };
     window.addEventListener('message', handleMessage);

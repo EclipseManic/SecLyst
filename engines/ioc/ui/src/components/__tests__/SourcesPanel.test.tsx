@@ -93,7 +93,7 @@ describe("SourcesPanel (merged Evidence + Raw Data)", () => {
   });
   it("notifies about an API key that was never used", async () => {
     render(<SourcesPanel result={makeResult()} />);
-    await waitFor(() => expect(screen.getByText(/Credentials not used for this lookup/i)).toBeTruthy());
+    await screen.findByText("GREYNOISE_API_KEY");
     // Supports ipv4 but has no key configured, so it was never called.
     expect(screen.getByText("GreyNoise")).toBeTruthy();
     expect(screen.getByText("Key missing")).toBeTruthy();
@@ -101,7 +101,7 @@ describe("SourcesPanel (merged Evidence + Raw Data)", () => {
   });
   it("separates a spent-but-failed key from an idle one", async () => {
     render(<SourcesPanel result={makeResult()} />);
-    await waitFor(() => expect(screen.getByText(/Credentials not used for this lookup/i)).toBeTruthy());
+    await screen.findByText("GREYNOISE_API_KEY");
     const block = screen.getByLabelText("Unused credentials");
     // A spent-and-failed key is listed once, and not also as an idle key.
     expect(within(block).getAllByText("Call failed")).toHaveLength(1);
@@ -110,7 +110,7 @@ describe("SourcesPanel (merged Evidence + Raw Data)", () => {
   });
   it("does not report an applicable source that answered as unused", async () => {
     render(<SourcesPanel result={makeResult()} />);
-    await waitFor(() => expect(screen.getByText(/Credentials not used for this lookup/i)).toBeTruthy());
+    await screen.findByText("GREYNOISE_API_KEY");
     const block = screen.getByLabelText("Unused credentials");
     // AbstractAPI IP answered, so it must not appear as an unused credential.
     expect(within(block).queryByText("AbstractAPI IP")).toBeNull();

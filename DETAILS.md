@@ -44,13 +44,15 @@ interface — which is why the behaviour below matches what each tool always did
 | IOC Lookup | `ioc` | 7102 | `engines/ioc/` | Enrich an indicator |
 | Event Analyzer | `events` | 7103 | `engines/events/` | Hunt through Windows logs |
 | Phishing Detector | `phishing` | 7104 | `engines/phishing/` | Triage a suspicious email |
-| RuleForge | `ruleforge` | 7105 | `engines/ruleforge/` | Write and translate a detection |
+| RuleForge | `ruleforge` | 7105 | `engines/ruleforge/` | Validate a rule against recorded logs |
 
 ### Malware Analyzer — *"What is this file, and what does it do?"*
 
 **Code:** `engines/malware/`
 
 Static, threat-intelligence, sandbox, and YARA analysis of a suspicious payload.
+The updated analyzer is bundled here, so Seclyst no longer depends on the
+separate Malware Analyzer repository.
 
 What it gives you:
 
@@ -66,6 +68,8 @@ What it gives you:
 
 Built on `yara-python`, `pefile`, `lief`, `oletools`, `pyzipper`, `pdfminer.six`,
 and `androguard`. The dashboard reads its collection endpoint `GET /api/scans`.
+Archive inspection uses the 7-Zip command-line tool; see the README's Install
+section for setup instructions.
 
 ### IOC Lookup — *"Is this indicator known-bad?"*
 
@@ -126,28 +130,41 @@ Built on `python-whois`, `pdfplumber`, `python-docx`, `pillow`, `pyzbar`,
 OCR checks are simply skipped. The dashboard reads its collection endpoint
 `GET /api/scans?limit=20`.
 
-### RuleForge — *"Turn what we learned into a detection."*
+### RuleForge — *“Would our rule have caught it?”*
 
-**Code:** `engines/ruleforge/`
+[RuleForge guide](engines/ruleforge/README.md) · [Example validation](gallery/ruleforge-report.png)
 
-Cross-SIEM detection engineering with explicit, honest refusals.
+**Home** offers a worked Sigma example. **Validate** contains Testbench,
+Datasets and Reports. Import files inside Testbench, which pairs an existing
+rule with a dataset. The shared intake does not route uploads to RuleForge.
 
-What it gives you:
+The Python engine supports subsets of Sigma, Sentinel KQL, Splunk SPL, QRadar
+AQL, Elastic EQL, Wazuh XML, Google SecOps YARA-L and CrowdStrike FQL.
+Testbench accepts up to 50,000 records and 10 MB per import. It runs independent
+event tests or a whole-dataset scenario in a separate worker. Analysts can
+supply expected outcomes and recorded SIEM verdicts in separate columns.
+Both fields are withheld from evaluation. No live SIEM connection is required.
 
-- **Authoring and translation** of detection logic across **Sigma, Splunk,
-  Elastic, Sentinel KQL, QRadar, Chronicle, CrowdStrike, and Wazuh**, driven by a
-  deterministic evaluation engine.
-- **Visual editing** of pipelines and conditions.
-- **Three-valued evaluation**, so an unknown field is never silently treated as
-  `false` — a rule that cannot be sure says so.
-- **Synthesis, linting, and version history.**
-- **Refusals:** it will decline a translation it cannot make correctly instead of
-  emitting a rule that looks valid and is not.
+Seclyst starts the engine on its configured internal port (default 7105) and
+sets `RULEFORGE_HOME`. The SQLite file `history.sqlite3` contains evidence,
+rule history and reports. Activity reads the latest 20 saved runs via
+`GET /api/test-runs?limit=20`. Select a Testbench entry to reopen its report.
+Imports and refused requests do not create reports. The Seclyst terminal shows
+dataset saves, validation outcomes and refusal codes. Detailed HTTP logs and
+tracebacks stay in `data/logs/ruleforge.log`.
 
-RuleForge is **standard-library only** on purpose, so it can run inside a
-locked-down SOC where `pip install` is unavailable. Adding a package to it is an
-architectural decision, not a convenience. The dashboard reads its collection
-endpoint `GET /api/history?limit=20`.
+| Local engine endpoint | Purpose |
+| --- | --- |
+| `POST /api/import/preview` | Inspect fields and rejected lines without saving. |
+| `POST /api/import/save` | Save a parsed dataset after resolving rejected records. |
+| `GET /api/datasets` | List saved evidence summaries. |
+| `POST /api/testbench/run` | Replay a rule and save its report. |
+| `GET /api/test-runs` | List run summaries. |
+| `GET /api/test-runs/{id}` | Retrieve one saved run with its result. |
+| `POST /api/testbench/compare` | Compare compatible runs by ID. |
+
+These routes belong to the engine. The Seclyst console supplies the authenticated
+session. The standalone engine uses only the Python standard library.
 
 ---
 
@@ -297,7 +314,7 @@ data/
 ├── ioc/           # IOC database and response cache
 ├── malware/       # scan and request-cache databases
 ├── phishing/      # scan database
-├── ruleforge/     # rule history
+├── ruleforge/     # datasets, validation reports and rule history
 ├── logs/          # per-tool logs (data/logs/<id>.log)
 ├── backups/       # database backups taken before schema upgrades
 └── seclyst.db     # the platform's own database (job kernel, runs, artifacts)

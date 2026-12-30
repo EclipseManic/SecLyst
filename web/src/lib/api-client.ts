@@ -1,7 +1,7 @@
 // ==========================================================================
 // safe storage, clipboard, unified backend client
 // ==========================================================================
-import type { ActivityItem, ToolId } from '../data/workspace';
+import type { ActivityItem, PageRouteId, ToolId } from '../data/workspace';
 
 export type PlatformToolState = 'online' | 'offline' | 'starting' | 'error';
 
@@ -73,7 +73,7 @@ function recordText(record: Record<string, unknown>, keys: string[]): string {
 /* Each engine stores a different shape. Reading the wrong field is exactly why
    every IOC row used to say "Stored record": the indicator lives in `value`,
    not in `ioc`. These maps name the real columns each history endpoint returns
-   (see /api/scans, /api/recent, /api/investigations, /api/history). */
+   (see /api/scans, /api/recent, /api/investigations, /api/test-runs). */
 interface ActivityFields {
   subject: string[];
   time: string[];
@@ -185,7 +185,11 @@ export function summaryToActivity(summary: PlatformSummary): ActivityItem[] {
         parsedTime && !Number.isNaN(parsedTime.getTime()) ? parsedTime.getTime() : undefined;
       const timestamp =
         recordedAt !== undefined ? new Date(recordedAt).toLocaleString() : rawTime || 'Time unavailable';
-      const verdictRaw = cleanWord(recordText(record, fields.verdict));
+      const isRun = tool === 'ruleforge' && 'actual_verdict' in record;
+      const testStatus = isRun
+        ? /^Detection Testbench: (passed|failed|observed|inconclusive|partial)$/.exec(recordText(record, ['note']))?.[1]
+        : undefined;
+      const verdictRaw = testStatus || cleanWord(recordText(record, isRun ? ['actual_verdict'] : fields.verdict));
       const scoreRaw = recordText(record, fields.score);
       const kindRaw = recordText(record, fields.kind);
       // Prefer the engine's own id. Without one, key off the record's content
@@ -195,24 +199,24 @@ export function summaryToActivity(summary: PlatformSummary): ActivityItem[] {
         [subjectRaw, rawTime, kindRaw, verdictRaw].filter(Boolean).join('|') || `row-${index}`;
       const stableId = recordId || signature;
       rows.push({
-        id: `${tool}:${stableId}`,
+        id: isRun ? `ruleforge:run:${stableId}` : `${tool}:${stableId}`,
         tool,
-        actionType: ACTIVITY_LABELS[tool],
-        description: describeActivity(tool, subjectRaw, verdictRaw, scoreRaw, kindRaw),
+        actionType: isRun ? `Validation #${recordId}` : ACTIVITY_LABELS[tool],
+        description: isRun
+          ? `${subjectRaw || 'Rule'} · ${verdictRaw.replace(/_/g, ' ')}`
+          : describeActivity(tool, subjectRaw, verdictRaw, scoreRaw, kindRaw),
         timestamp,
         recordedAt,
-        verdict: verdictTone(verdictRaw),
+        verdict: isRun ? 'info' : verdictTone(verdictRaw),
         scoreText: scoreRaw || undefined,
         severity: 'info',
-        targetSubTab: ACTIVITY_TARGETS[tool],
-        // IOC Lookup is the one engine whose deep-link contract the shell
-        // already uses, so the indicator is carried through and looked up.
-        targetItemId: subjectRaw || recordId || undefined,
+        targetSubTab: isRun ? 'testbench' : ACTIVITY_TARGETS[tool],
+        targetItemId: isRun ? (testStatus ? recordId : undefined) : subjectRaw || recordId || undefined,
         unread: false
       });
     });
   });
-  return rows.slice(0, 100);
+  return rows.sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0)).slice(0, 100);
 }
 
 export function safeLocalGet<T>(key: string, fallback: T): T {
@@ -338,6 +342,10 @@ export class SeclystApiClient {
 
   summary(signal?: AbortSignal): Promise<PlatformSummary> {
     return this.get<PlatformSummary>('/api/platform/summary', signal);
+  }
+
+  logUiNavigation(page: PageRouteId, mainTab: string): Promise<{ status: string }> {
+    return this.post<{ status: string }>('/api/v1/ui/navigation', { page, main_tab: mainTab });
   }
 
   /* Hand a file or folder to the engine that analyses it. The shell cannot

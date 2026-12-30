@@ -422,6 +422,28 @@ def _field(
     return FieldRef(name=parts[0], path=tuple(parts[1:]))
 
 
+def _unescape_string(body: str) -> str:
+    """Undo the escaping `_render_value` applies inside a quoted literal.
+
+    Exactly the inverse of the renderer: `\\\\` becomes `\\` and `\\"` becomes
+    `"`. Nothing else is touched, because the renderer escapes nothing else --
+    inventing more here would corrupt a pattern that legitimately carries `\\d`.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if (char == "\\" and index + 1 < len(body)
+                and body[index + 1] in '\\"'):
+            out.append(body[index + 1])
+            index += 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+
 def _value(text: str) -> Expr:
     """A literal, a regex, or a list."""
     body = text.strip()
@@ -438,7 +460,12 @@ def _value(text: str) -> Expr:
         nocase = "nocase" in modifiers or modifiers == "i"
         return Regex(pattern, REGEX_DIALECT, nocase)
     if body.startswith('"') and body.endswith('"') and len(body) >= 2:
-        return Literal(body[1:-1])
+        # UNESCAPED. The renderer escapes `\` and `"` inside the literal, so
+        # reading the inner text verbatim kept the escapes: a rule carrying
+        # `C:\Windows\cmd.exe` came back as `C:\\Windows\\cmd.exe`, which
+        # matches no event, and a value containing a quote could never match at
+        # all. Each round trip doubled the backslashes again.
+        return Literal(_unescape_string(body[1:-1]))
     if body.startswith("[") and body.endswith("]"):
         return ListExpr(tuple(
             _value(part) for part in split_top_level(body[1:-1], ",")
@@ -588,14 +615,29 @@ def _closes_at_end(body: str) -> bool:
     depth = 0
     in_string = False
     in_regex = False
-    for index, char in enumerate(body):
+    index = 0
+    while index < len(body):
+        char = body[index]
         if char == "\\" and (in_string or in_regex):
+            # Advance PAST the escaped character, not just past the backslash.
+            # This loop used to `continue` without moving on, so an escaped `/`
+            # inside a pattern still ENDED the pattern: `/\/dev\/tcp\//` was
+            # read as regex, then not-regex, then regex again, and the closing
+            # `)` was swallowed as pattern text. The group was never recognised,
+            # so the whole predicate was refused as unreadable -- which is how
+            # the `linux-reverse-shell` Sigma rule rendered Chronicle text that
+            # Chronicle itself could not read back.
+            index += 2
             continue
         if in_string:
-            in_string = char != '"'
+            if char == '"':
+                in_string = False
+            index += 1
             continue
         if in_regex:
-            in_regex = char != "/"
+            if char == "/":
+                in_regex = False
+            index += 1
             continue
         if char == '"':
             in_string = True
@@ -607,6 +649,7 @@ def _closes_at_end(body: str) -> bool:
             depth -= 1
             if depth == 0:
                 return index == len(body) - 1
+        index += 1
     return False
 
 
@@ -783,13 +826,27 @@ def _predicate(
     reference = _call(left, event_vars)
     if reference is None:
         reference = _field(left, event_vars, seen)
+    # YARA-L spells a case-folded comparison with a trailing ` nocase`
+    # modifier: `$e.User = "Admin" nocase`. The renderer wrote it and the
+    # parser could not read it, so every case-insensitive equality failed to
+    # round-trip. The modifier is part of the COMPARISON, not of the value.
+    nocase = False
+    stripped = right.rstrip()
+    if stripped.lower().endswith(" nocase") and not stripped.startswith("/"):
+        # Only for a VALUE comparison. A `/pattern/ nocase` literal carries its
+        # modifier inside `_value`, and stripping it here dropped the fold from
+        # every regex predicate.
+        nocase = True
+        right = stripped[: -len(" nocase")].rstrip()
     value = _value(right)
 
     if isinstance(value, Regex):
         return Comparison("matches", reference, value, negate=negate)
     if isinstance(value, ListExpr):
-        return Comparison("in", reference, value, negate=negate)
-    return Comparison(operator, reference, value, negate=negate)
+        return Comparison("in", reference, value, negate=negate,
+                          nocase=nocase)
+    return Comparison(operator, reference, value, negate=negate,
+                      nocase=nocase)
 
 
 # ---------------------------------------------------------------------------
@@ -1512,7 +1569,7 @@ def _render_operand(expr: Expr, event: str) -> str:
 
 #: Characters RE2 reads as syntax, so a literal containing one has to be
 #: escaped before it can be written as a pattern.
-_REGEX_META: Final = frozenset("\\^$.*+?()[]{}|")
+_REGEX_META: Final = frozenset("\\^$.*+?()[]{}|/")
 
 
 def _escape_regex(value: Any) -> str:
@@ -1565,8 +1622,16 @@ def _render_comparison(expr: Comparison, event: str) -> str:
                     "render",
                 )
             body = _escape_regex(expr.right.value)
-            anchor = {"contains": "", "startswith": "^", "endswith": "$"}[expr.op]
-            text = f"{left} = /{anchor}{body}/ nocase"
+            # PREFIX and SUFFIX, not one anchor. `endswith` was written with
+            # the `$` at the FRONT (`/$whoami\.exe/`), which is an end-of-input
+            # assertion followed by text -- a pattern that cannot match
+            # anything at all. The rule compiled, rendered and never fired.
+            prefix, suffix = {
+                "contains": ("", ""),
+                "startswith": ("^", ""),
+                "endswith": ("", "$"),
+            }[expr.op]
+            text = f"{left} = /{prefix}{body}{suffix}/ nocase"
             return f"not {text}" if expr.negate else text
         spelled = {
             "contains": "strings.contains",
@@ -1575,6 +1640,24 @@ def _render_comparison(expr: Comparison, event: str) -> str:
         }[expr.op]
         text = f"{spelled}({left}, {_render_operand(expr.right, event)})"
         return f"not {text}" if expr.negate else text
+
+    if expr.nocase and expr.op in ("==", "!="):
+        # YARA-L's `nocase` modifier is the documented way to fold an
+        # equality, and the parser reads it back as `Comparison.nocase`. Left
+        # as a bare `=` the export was case-SENSITIVE, so `Image = "/bin/sh"`
+        # missed `/BIN/SH` in SecOps while matching it locally.
+        if not isinstance(expr.right, Literal) \
+                or not isinstance(expr.right.value, str):
+            raise Refusal(
+                "YARAL_RENDER_NOCASE_NOT_LITERAL",
+                f"`{expr.op}` ignoring case needs a constant to fold, and "
+                f"`{render_expr(expr.right)}` is not one.",
+                "render",
+            )
+        spelled = "=" if expr.op == "==" else "!="
+        text = (f"{left} {spelled} {_render_operand(expr.right, event)} "
+                f"nocase")
+        return f"not ({text})" if expr.negate else text
 
     spelled = _RENDER_OPS.get(expr.op)
     if spelled is None:

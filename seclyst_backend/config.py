@@ -10,6 +10,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def malware_engine_dir() -> Path:
+    configured = os.getenv("SECLYST_MALWARE_REPO")
+    if configured:
+        candidate = Path(configured).expanduser().resolve()
+        if not (candidate / "run.py").is_file():
+            raise FileNotFoundError(f"SECLYST_MALWARE_REPO does not contain run.py: {candidate}")
+        return candidate
+    return ROOT / "engines" / "malware"
+
+
 def env_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:

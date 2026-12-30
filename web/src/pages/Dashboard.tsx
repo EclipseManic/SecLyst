@@ -7,7 +7,7 @@ import { ToolIcon } from '../lib/icons';
 
 const ANALYSIS_TOOLS: ToolId[] = ['ioc', 'malware', 'phishing', 'events'];
 /* These engines analyse evidence files. IOC Lookup takes an indicator and
-   RuleForge takes a rule, so neither belongs in a file picker. */
+   RuleForge pairs rules with logs inside its own import workflow. */
 const FILE_TOOLS: ToolId[] = ['malware', 'phishing', 'events'];
 const MAX_INTAKE_FILES = 25;
 
@@ -33,8 +33,8 @@ const ENGINE_GUIDE: Record<ToolId, { does: string; when: string }> = {
     when: 'You have log files and need a timeline, one specific event, or a threat hunt.',
   },
   ruleforge: {
-    does: 'Translates a detection rule from one SIEM’s language into another.',
-    when: 'You have a working rule and need it in Splunk, Sentinel, Elastic or QRadar.',
+    does: 'Tests an existing detection rule against recorded events.',
+    when: 'You want to check missed detections, false alarms or the effect of a rule change.',
   },
 };
 
@@ -371,7 +371,7 @@ export function Dashboard({
           <li className="home-step">
             <span className="home-step-num sc-mono">Step 1</span>
             <h3>Bring the question</h3>
-            <p>A suspicious link, an email, a file, a log export, or a rule that needs translating.</p>
+            <p>A suspicious link, an email, a file, a log export, or a detection rule to test.</p>
           </li>
           <li className="home-step">
             <span className="home-step-num sc-mono">Step 2</span>
@@ -522,7 +522,7 @@ export function Dashboard({
                       ? 'A saved email (.eml) — the analysis runs in the detector.'
                       : selectedTool === 'malware'
                         ? 'A file to scan — hashes, strings, YARA and PE metadata.'
-                        : 'IOC Lookup and RuleForge take text, not files.'}
+                        : 'Enter indicators in IOC Lookup. Import logs and rules inside RuleForge.'}
                 </span>
               </div>
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import secrets
@@ -30,6 +31,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
+from .config import malware_engine_dir
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +43,7 @@ ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ACCESS_TOKEN_FILE = DATA / "access_token"
 
 
-def _load_or_create_access_token() -> str:
+def _load_or_create_access_token(data_dir: Path | None = None) -> str:
     """Reuse one access token across restarts.
 
     The shell mints engine URLs with this token and every engine accepts only
@@ -54,16 +56,17 @@ def _load_or_create_access_token() -> str:
     override = os.getenv("SECLYST_ACCESS_TOKEN", "").strip()
     if override:
         return override
+    token_file = data_dir / "access_token" if data_dir is not None else ACCESS_TOKEN_FILE
     try:
-        existing = ACCESS_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        existing = token_file.read_text(encoding="utf-8").strip()
     except OSError:
         existing = ""
     if existing:
         return existing
     token = secrets.token_urlsafe(32)
     try:
-        DATA.mkdir(parents=True, exist_ok=True)
-        ACCESS_TOKEN_FILE.write_text(token, encoding="utf-8")
+        token_file.parent.mkdir(parents=True, exist_ok=True)
+        token_file.write_text(token, encoding="utf-8")
     except OSError:
         pass
     return token
@@ -85,6 +88,7 @@ class ToolProcess:
     port: int
     process: subprocess.Popen[str] | None = None
     log_handle: Any = None
+    log_thread: threading.Thread | None = None
     start_error: str = ""
     started_at: float | None = None
     access_token: str = ""
@@ -111,7 +115,7 @@ class ToolProcess:
 
 
 TOOL_SPECS = (
-    ToolSpec("malware", "Malware Analyzer", "SECLYST_MALWARE_PORT", 7101, ENGINES / "malware"),
+    ToolSpec("malware", "Malware Analyzer", "SECLYST_MALWARE_PORT", 7101, malware_engine_dir()),
     ToolSpec("ioc", "IOC Lookup", "SECLYST_IOC_PORT", 7102, ENGINES / "ioc"),
     ToolSpec("events", "Event Analyzer", "SECLYST_EVENTS_PORT", 7103, ENGINES / "events"),
     ToolSpec("phishing", "Phishing Detector", "SECLYST_PHISHING_PORT", 7104, ENGINES / "phishing"),
@@ -124,7 +128,7 @@ COLLECTION_ENDPOINTS = {
     "ioc": "/api/recent",
     "events": "/api/investigations",
     "phishing": "/api/scans?limit=20",
-    "ruleforge": "/api/history?limit=20",
+    "ruleforge": "/api/test-runs?limit=20",
 }
 
 
@@ -179,12 +183,14 @@ class Supervisor:
         start_engines: bool = True,
         durable_jobs_enabled: bool = False,
         provider_broker_enabled: bool = False,
+        data_dir: Path | None = None,
     ) -> None:
         self.shell_port = shell_port
         self.start_engines = start_engines
         self.durable_jobs_enabled = durable_jobs_enabled
         self.provider_broker_enabled = provider_broker_enabled
-        self.browser_access_token = _load_or_create_access_token()
+        self.data_dir = (data_dir or Path(os.getenv("SECLYST_DATA_DIR", str(DATA)))).expanduser().resolve()
+        self.browser_access_token = _load_or_create_access_token(self.data_dir)
         self.tools = {
             spec.id: ToolProcess(spec=spec, port=_configured_port(spec))
             for spec in TOOL_SPECS
@@ -198,6 +204,7 @@ class Supervisor:
         env = os.environ.copy()
         env.update({
             "PYTHONUNBUFFERED": "1",
+            "PYTHONIOENCODING": "utf-8",
             "DISABLE_AUTO_OPEN": "1",
             "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH", "")))),
             "SECLYST_DURABLE_JOBS": "true" if self.durable_jobs_enabled else "false",
@@ -218,13 +225,13 @@ class Supervisor:
         if self.provider_broker_enabled:
             env.pop("VT_API_KEY", None)
             env.pop("VIRUSTOTAL_API_KEY", None)
-        data_dir = (DATA / tool.spec.id).resolve()
+        data_dir = (self.data_dir / tool.spec.id).resolve()
         data_dir.mkdir(parents=True, exist_ok=True)
         from .providers.credentials import CredentialStore, PROVIDER_ENV_KEYS
         from .api.settings import defaults, engine_config_file, stored_values, tool_environment
 
         settings_data = {}
-        settings_path = DATA / "settings.json"
+        settings_path = self.data_dir / "settings.json"
         if settings_path.is_file():
             try:
                 settings_data = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -292,12 +299,33 @@ class Supervisor:
         return command
 
     def start_all(self) -> None:
-        DATA.mkdir(parents=True, exist_ok=True)
-        (DATA / "logs").mkdir(parents=True, exist_ok=True)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
         if not self.start_engines:
             return
         for tool in self.tools.values():
             self._start(tool)
+
+    @staticmethod
+    def _forward_output(tool: ToolProcess, stream, log) -> None:
+        # Keep engine diagnostics local. Only fixed activity labels reach the console.
+        with stream:
+            for line in stream:
+                try:
+                    log.write(line)
+                    log.flush()
+                except (OSError, ValueError):
+                    pass  # keep draining the pipe even when the log is unavailable
+                match = re.fullmatch(
+                    r"SECLYST_EVENT (Scan|Lookup|Batch|Ingest|Analysis|Upload|Inspection) "
+                    r"(started|completed|completed with errors|failed|cancelled|rejected)(?: HTTP ([45]\d\d))?",
+                    line.rstrip("\r\n"),
+                )
+                if match:
+                    try:
+                        print(f"[{tool.spec.name}] {line.removeprefix('SECLYST_EVENT ').strip()}", flush=True)
+                    except (OSError, ValueError, AttributeError):
+                        pass
 
     def _start(self, tool: ToolProcess) -> None:
         if not tool.spec.directory.is_dir():
@@ -307,17 +335,25 @@ class Supervisor:
             tool.start_error = f"Port {tool.port} is already in use."
             return
 
-        log_path = DATA / "logs" / f"{tool.spec.id}.log"
+        log_path = self.data_dir / "logs" / f"{tool.spec.id}.log"
         tool.log_handle = log_path.open("a", encoding="utf-8")
         try:
             tool.process = subprocess.Popen(
                 self._command(tool),
                 cwd=tool.spec.directory,
                 env=self._environment(tool),
-                stdout=tool.log_handle,
-                stderr=subprocess.STDOUT,
-                text=True,
+                # RuleForge emits concise operation summaries on stdout.
+                # HTTP traffic and tracebacks stay in the engine log.
+                stdout=None if tool.spec.id == "ruleforge" else subprocess.PIPE,
+                stderr=tool.log_handle if tool.spec.id == "ruleforge" else subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
             )
+            if tool.process.stdout is not None:
+                tool.log_thread = threading.Thread(
+                    target=self._forward_output, args=(tool, tool.process.stdout, tool.log_handle),
+                    name=f"{tool.spec.id}-output", daemon=True,
+                )
+                tool.log_thread.start()
             tool.started_at = time.time()
         except OSError as exc:
             tool.start_error = str(exc)
@@ -341,6 +377,9 @@ class Supervisor:
                     except subprocess.TimeoutExpired:
                         process.kill()
             for tool in tools:
+                if tool.log_thread is not None:
+                    tool.log_thread.join(timeout=1)
+                    tool.log_thread = None
                 if tool.log_handle is not None:
                     tool.log_handle.close()
                     tool.log_handle = None
@@ -424,7 +463,7 @@ class Supervisor:
             records = payload.get("scans", [])
             total = int(payload.get("total", len(records)))
         elif tool.spec.id == "ruleforge":
-            records = payload.get("entries", [])
+            records = payload.get("test_runs", [])
             total = int(payload.get("total", len(records)))
         else:
             records = []
@@ -454,6 +493,35 @@ class SeclystHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        path = urlsplit(self.path).path.rstrip("/") or "/"
+        if path != "/api/v1/ui/navigation":
+            self.send_error(HTTPStatus.NOT_FOUND.value)
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(HTTPStatus.BAD_REQUEST.value)
+            return
+        if not 1 <= length <= 2048:
+            self.send_error(HTTPStatus.BAD_REQUEST.value)
+            return
+
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Navigation event must be an object.")
+            from .app import UINavigationEvent, ui_navigation_message
+
+            event = UINavigationEvent(**payload)
+        except (ValueError, TypeError):
+            self.send_error(HTTPStatus.BAD_REQUEST.value)
+            return
+
+        logging.getLogger("seclyst_backend.app").info(ui_navigation_message(event))
+        self._json({"status": "logged"})
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         path = urlsplit(self.path).path.rstrip("/") or "/"
@@ -532,6 +600,14 @@ def _open_browser_when_ready(url: str) -> None:
     threading.Thread(target=_open, daemon=True).start()
 
 
+def _run_server(server: Any) -> bool:
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Start the Seclyst analyst workbench.")
     parser.add_argument("--host", default="127.0.0.1", choices=sorted(LOOPBACK_HOSTS))
@@ -592,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
         start_engines=not args.no_engines,
         durable_jobs_enabled=settings.durable_jobs_enabled,
         provider_broker_enabled=settings.provider_broker_enabled,
+        data_dir=settings.data_dir,
     )
     supervisor.start_all()
     app = create_app(
@@ -621,11 +698,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_browser:
         _open_browser_when_ready(url)
     try:
-        config = Config(app=app, host=args.host, port=args.port, log_level="info")
-        Server(config).run()
+        config = Config(app=app, host=args.host, port=args.port, log_level="info", access_log=False)
+        # Uvicorn configures its own loggers only. Enable the shell's existing
+        # navigation and intake events without turning on HTTP access logs.
+        for name in ("seclyst_backend.app", "seclyst_backend.api.intake"):
+            activity = logging.getLogger(name)
+            activity.setLevel(logging.INFO)
+            activity.handlers = logging.getLogger("uvicorn").handlers.copy()
+            activity.propagate = False
+        interrupted = _run_server(Server(config))
     finally:
         supervisor.stop_all()
         database.dispose()
+    print("Seclyst stopped after Ctrl+C." if interrupted else "Seclyst stopped.")
     return 0
 
 

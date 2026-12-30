@@ -21,6 +21,15 @@ function summary(overrides: Partial<Record<string, PlatformCollection>>): Platfo
 }
 
 describe('summaryToActivity', () => {
+  it('orders reports newest first and keeps failed expectations distinct from matched events', () => {
+    const rows = summaryToActivity(summary({ ruleforge: collection([
+      { id: 1, created_at: '2026-01-01T00:00:00Z', actual_verdict: 'matched', note: 'Detection Testbench: passed' },
+      { id: 2, created_at: '2026-01-02T00:00:00Z', actual_verdict: 'matched', note: 'Detection Testbench: failed', title: 'Group changes' }
+    ]) }));
+    expect(rows[0]).toMatchObject({ id: 'ruleforge:run:2', actionType: 'Validation #2',
+      description: 'Group changes · failed', targetItemId: '2', targetSubTab: 'testbench' });
+  });
+
   it('reads the IOC indicator from "value", not the missing "ioc" field', () => {
     // This is the exact shape /api/recent returns. The old mapper looked for an
     // "ioc" key, missed, and printed "Stored record: unknown" on every row.

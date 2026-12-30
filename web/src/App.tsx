@@ -125,6 +125,13 @@ export default function App() {
   const authReady = authState !== null;
   const needsAuth = !!authState && authState.required && !authState.authenticated;
 
+  useEffect(() => {
+    if (!authState?.authenticated) return;
+    void apiClient.logUiNavigation(page, mainTab).catch((error: unknown) => {
+      console.error('Could not record Seclyst screen activity.', error);
+    });
+  }, [authState?.authenticated, mainTab, page]);
+
   // Activity Feed, Toasts & Backend Health
   const [activityFeed, setActivityFeed] = useState<ActivityItem[]>([]);
   // Ids of activity the analyst has cleared. The feed is re-read from the
@@ -245,7 +252,7 @@ export default function App() {
     void refreshPlatform();
     const timer = window.setInterval(() => void refreshPlatform(), 10000);
     return () => window.clearInterval(timer);
-  }, [authReady, needsAuth, refreshPlatform]);
+  }, [authReady, needsAuth, refreshPlatform, page]);
 
   // Persist navigation & active tool IDs to sessionStorage (Bug #4 Fix)
   useEffect(() => {
@@ -299,6 +306,9 @@ safeLocalSet('seclyst.reduceMotion', reduceMotion);
         setToolQuery('ioc', `?page=lookup&ioc=${encodeURIComponent(item.targetItemId)}`);
         navigateTo('ioc', TOOL_MAIN_TABS.ioc, 'lookup');
         return;
+      }
+      if (item.tool === 'ruleforge' && item.targetSubTab === 'testbench' && item.targetItemId) {
+        setToolQuery('ruleforge', `?report=${encodeURIComponent(item.targetItemId)}&open=${Date.now()}`);
       }
       const definition = TOOLS_REGISTRY[item.tool];
       navigateTo(
@@ -447,7 +457,7 @@ if (e.key === 'Escape') {
       { category: 'Tools', label: 'Malware Analyzer', hotkey: '', action: () => navigateTo('malware', 'investigation', 'dashboard') },
       { category: 'Tools', label: 'Phishing Detector', hotkey: '', action: () => navigateTo('phishing', 'analysis', 'dashboard') },
       { category: 'Tools', label: 'Event Analyzer', hotkey: '', action: () => navigateTo('events', 'investigation', 'events') },
-      { category: 'Tools', label: 'RuleForge', hotkey: '', action: () => navigateTo('ruleforge', 'workshop', 'author') },
+      { category: 'Tools', label: 'RuleForge', hotkey: '', action: () => navigateTo('ruleforge', 'workshop', 'testbench') },
       { category: 'Actions', label: 'Run a malware scan', hotkey: '', action: () => navigateTo('malware', 'investigation', 'dashboard') },
       { category: 'Actions', label: 'Upload an EVTX log', hotkey: '', action: () => navigateTo('events', 'investigation', 'events') },
       { category: 'Actions', label: 'Analyze a phishing email', hotkey: '', action: () => navigateTo('phishing', 'analysis', 'dashboard') },
@@ -482,18 +492,22 @@ const userInitials = userName
 
   if (!authReady) {
     return (
-      <div className="auth-boot" role="status" aria-live="polite">
-        <BrandShieldIcon size={24} />
-        <span className="ui-meta">Starting Seclyst…</span>
+      <div className="sc-root" data-theme={resolvedTheme}>
+        <div className="auth-boot" role="status" aria-live="polite">
+          <BrandShieldIcon size={24} />
+          <span className="ui-meta">Starting Seclyst…</span>
+        </div>
       </div>
     );
   }
   if (needsAuth) {
     return (
-      <Login
-        mode={authState?.configured ? 'login' : 'setup'}
-        onAuthenticated={(status) => setAuthState(status)}
-      />
+      <div className="sc-root" data-theme={resolvedTheme}>
+        <Login
+          mode={authState?.configured ? 'login' : 'setup'}
+          onAuthenticated={(status) => setAuthState(status)}
+        />
+      </div>
     );
   }
 

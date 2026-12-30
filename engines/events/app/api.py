@@ -23,8 +23,12 @@ from app import db
 
 try:
     from seclyst_backend.integration.client import EngineControlClient
+    from seclyst_backend.integration.access import report_activity
 except ImportError:
     EngineControlClient = None
+
+    def report_activity(_message):
+        pass
 
 _seclyst_control = EngineControlClient("events") if EngineControlClient else None
 
@@ -213,12 +217,14 @@ def create_app() -> Flask:
                 sem.acquire()
                 if platform_job_id and _seclyst_control:
                     _seclyst_control.progress(platform_job_id, 5, "ingest", "EVTX ingestion started.")
-                ingest_files(
+                report_activity("Ingest started")
+                result = ingest_files(
                     investigation_id=inv_id,
                     file_paths=saved_files,
                     max_events_per_file=cfg.max_events_per_file,
                     store_raw=cfg.store_raw,
                 )
+                report_activity("Ingest completed with errors" if result and result.errors else "Ingest completed")
                 if platform_job_id and _seclyst_control:
                     _seclyst_control.complete(
                         platform_job_id,
@@ -228,6 +234,7 @@ def create_app() -> Flask:
             except Exception as exc:
                 if platform_job_id and _seclyst_control:
                     _seclyst_control.fail(platform_job_id, "ingest_failed", str(exc))
+                report_activity("Ingest failed")
                 raise
             finally:
                 sem.release()

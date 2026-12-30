@@ -4,8 +4,8 @@
 
 Seclyst is a local platform that brings five independent security tools together
 behind a single workbench. It lets an analyst triage a suspicious file, enrich an
-indicator, hunt through Windows event logs, dissect a phishing email, and turn
-the result into a detection rule — without juggling five terminals, five browser
+indicator, hunt through Windows event logs, dissect a phishing email, and test
+a detection rule against those events — without juggling five terminals, five browser
 tabs, and five sets of results.
 
 Each tool keeps **its own original backend and its own original interface**.
@@ -16,7 +16,7 @@ aggregated recent work, job tracking, and one place for API keys.
 [![CI](https://github.com/EclipseManic/SecLyst/actions/workflows/ci.yml/badge.svg)](https://github.com/EclipseManic/SecLyst/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.1.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
-![Node](https://img.shields.io/badge/node-20%2B-339933?logo=node.js&logoColor=white)
+![Node](https://img.shields.io/badge/node-20.19%2B-339933?logo=node.js&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-4B5563)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -28,8 +28,8 @@ aggregated recent work, job tracking, and one place for API keys.
 
 A real investigation crosses tools constantly. You pull a hash out of an alert,
 look it up, find a dropped file, scan the file, read the log that shows how it
-ran, trace the email that delivered it, and finally write a rule so the next
-analyst catches it automatically.
+ran, trace the email that delivered it, and check whether an existing rule
+would have caught the activity.
 
 Every one of those steps usually means a different tool with its own login, its
 own history, and its own copy of your notes. Seclyst removes that friction. It
@@ -61,9 +61,12 @@ file hashes, URLs, crypto wallets, phone numbers, and breached credentials.
 ### 2. Malware Analyzer — *"What is this file, and what does it do?"*
 
 Static, threat-intelligence, sandbox, and YARA analysis of a suspicious payload.
+The updated analyzer is bundled in Seclyst; no sibling repository is needed.
 
 - **What it does:** inspects executable and document structure (PE, ELF, Mach-O,
   Office, PDF, archives), runs a bundled YARA corpus, and raises capability flags.
+- **Archive handling:** inspect and scan nested archive contents with bounded
+  extraction. The 7-Zip command-line tool is required for archive inspection.
 - **Why it matters:** it answers the first question in any incident — is this
   benign, unknown, or malicious — and gives you the indicators to keep hunting.
 - **Optional cloud enrichment:** VirusTotal, Hybrid Analysis, Triage, and FileScan.
@@ -98,20 +101,18 @@ Email authentication, routing, content, and attachment forensics.
 
 ![Phishing Mail Detector inside Seclyst](gallery/tool-phishing.png)
 
-### 5. RuleForge — *"Turn what we learned into a detection."*
+### 5. RuleForge — *“Would our rule have caught it?”*
 
-Cross-SIEM detection engineering with explicit, honest refusals.
+Replay recorded events against an existing rule. Start with **RuleForge → Home →
+Try an example** for a two-event Windows logon test, or choose **Validate** to
+import your own logs and rule.
 
-- **What it does:** authors, translates, tunes, and tests detection logic across
-  **Sigma, Splunk, Elastic, Sentinel KQL, QRadar, Chronicle, CrowdStrike, and
-  Wazuh**, using a deterministic evaluation engine and a visual pipeline editor.
-- **Why it matters:** the investigation closes the loop only when a rule exists so
-  the same activity is caught automatically next time.
-- **Its best feature is a refusal:** it will decline a translation it cannot make
-  correctly rather than emit a rule that looks valid and silently is not. Its
-  evaluator is three-valued, so an unknown field is never quietly treated as false.
-- **Deliberately dependency-free:** RuleForge is standard-library only, so it runs
-  inside a locked-down SOC where `pip install` is not available.
+- Review field coverage, missing data and the comparisons behind each verdict.
+- Use labelled events to identify false positives and missed detections.
+- Reopen a report to compare revisions against the same evidence. A separate
+  outcome column lets you compare local replay with recorded SIEM results.
+
+[Validation guide and sample files](engines/ruleforge/README.md) · [Example report](gallery/ruleforge-report.png)
 
 ![RuleForge inside Seclyst](gallery/tool-ruleforge.png)
 
@@ -146,8 +147,9 @@ instance, plus the original interface of each engine, screen by screen.
 ## Requirements
 
 - Python **3.11+**
-- Node.js **20+** with npm
+- Node.js **20.19+** with npm
 - A modern Chromium, Firefox, or Edge browser
+- 7-Zip CLI for Malware Analyzer archive inspection
 - Optional native utilities used by individual analyzers: Tesseract OCR,
   `libmagic`, `libzbar`
 
@@ -159,6 +161,13 @@ python scripts/setup.py
 
 The setup script creates `.venv`, installs the Python engines, installs locked
 Node dependencies, and builds both the console and the IOC interface.
+On Windows, install 7-Zip for archive analysis with:
+
+```powershell
+.venv\Scripts\python.exe engines\malware\setup_environment.py --skip-python
+```
+
+On Linux or macOS, install the 7-Zip CLI with your system package manager.
 
 ```bash
 python scripts/setup.py --dev          # add the test and browser-verification toolchain
@@ -192,6 +201,14 @@ Tool ports (7101–7105) are not standalone entry points while Seclyst is runnin
 Each launch mints a random access token, the console bootstraps private tool
 sessions, and direct unauthenticated requests to those ports are rejected.
 
+### Terminal activity
+
+The terminal shows screen changes and analysis updates from all five engines.
+Look for starts, outcomes and rejected submissions under each tool's name.
+RuleForge also prints dataset saves, report IDs and refusal codes. Detailed
+engine output stays in `data/logs/<engine>.log`. Health polling stays out of
+the terminal.
+
 ## Configure
 
 Copy `.env.example` to `.env`. Values are read server-side and inherited by the
@@ -200,6 +217,7 @@ tools; they are never exposed to the browser.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SECLYST_MALWARE_PORT` … `SECLYST_RULEFORGE_PORT` | `7101`–`7105` | Internal tool ports |
+| `SECLYST_MALWARE_REPO` | bundled engine | Optional local Malware Analyzer override |
 | `SECLYST_DURABLE_JOBS` | `true` | Durable job kernel (rollback switch) |
 | `SECLYST_PROVIDER_BROKER` | `true` | Shared provider broker (rollback switch) |
 | `SECLYST_DATABASE_PATH` | `data/seclyst.db` | Control-plane database |

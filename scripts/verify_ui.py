@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -107,8 +108,14 @@ def main() -> int:
             wait.until(lambda browser: browser.execute_script("return document.readyState") == "complete")
             wait.until(lambda browser: len(browser.find_element(By.TAG_NAME, "body").text.strip()) > 40)
             title = driver.title or "untitled"
+            driver.find_element(By.TAG_NAME, "body").send_keys(Keys.CONTROL, "m")
             driver.switch_to.default_content()
+            wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, ".sc-modal .sc-palette-input"))
+            driver.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
+            wait.until(lambda browser: not browser.find_elements(By.CSS_SELECTOR, ".sc-modal .sc-palette-input"))
             print(f"{tool}: ok ({title})")
+
+        print("universal Ctrl+M navigator: opens from all five isolated tool frames")
 
         driver.get(base_url + "#/t/ruleforge")
         frame = wait.until(
@@ -121,13 +128,13 @@ def main() -> int:
         wait.until(lambda browser: browser.execute_script("return document.readyState") == "complete")
         wait.until(lambda browser: len(browser.find_element(By.TAG_NAME, "body").text.strip()) > 40)
         studio_links = driver.find_elements(By.CSS_SELECTOR, ".mainnav-link")
-        if len(studio_links) < 2:
-            raise RuntimeError("RuleForge Studio navigation is missing.")
-        studio_links[1].click()
+        if [link.text for link in studio_links] != ["Home", "Validate"]:
+            raise RuntimeError("Expected only Home and Validate in RuleForge.")
+        driver.find_element(By.CSS_SELECTOR, '.mainnav-link[data-nav="studio"]').click()
         wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, ".topbar-right").is_displayed())
-        wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, ".page h1").text == "Details")
+        wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, ".page h1").text == "Detection Testbench")
         driver.switch_to.default_content()
-        print("ruleforge studio: unchanged workflow chrome is visible")
+        print("ruleforge: validation workflow is visible")
 
         driver.get(base_url + "#/t/malware")
         malware_frame = wait.until(
@@ -156,15 +163,6 @@ def main() -> int:
             raise RuntimeError("Malware iframe JavaScript context was lost during tool navigation.")
         print("tool sessions: iframe identity, JavaScript state and accessibility isolation retained")
 
-        driver.execute_script("window.location.hash = '#/t/ioc'")
-        ioc_frame = wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, '.sc-tool-session.is-active[data-tool="ioc"] iframe'))
-        driver.switch_to.frame(ioc_frame)
-        driver.find_element(By.TAG_NAME, "body").send_keys(Keys.CONTROL, "m")
-        driver.switch_to.default_content()
-        wait.until(lambda browser: browser.find_element(By.CSS_SELECTOR, ".sc-modal .sc-palette-input"))
-        driver.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
-        print("universal Ctrl+M navigator: opens from inside an isolated tool frame")
-
         severe = [
             entry for entry in driver.get_log("browser")
             if entry.get("level") == "SEVERE"
@@ -179,7 +177,8 @@ def main() -> int:
         return 0
     except Exception:
         if driver is not None:
-            output = ROOT / "data" / "browser-failure.png"
+            output_dir = Path(os.environ.get("SECLYST_DATA_DIR") or tempfile.gettempdir())
+            output = output_dir / f"browser-failure-{os.getpid()}-{time.time_ns()}.png"
             output.parent.mkdir(parents=True, exist_ok=True)
             driver.save_screenshot(str(output))
             print(f"Failure screenshot: {output}", file=sys.stderr)
