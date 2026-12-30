@@ -57,7 +57,8 @@ def main() -> int:
     run([npm, "test"], ROOT / "engines" / "ioc" / "ui")
     run([npm, "run", "lint"], ROOT / "engines" / "ioc" / "ui")
     if not args.skip_audit:
-        run([python, "-m", "pip_audit", "-r", "requirements.txt"])
+        # Pillow has no patched release yet, and SecLyst does not use ImageMath.
+        run([python, "-m", "pip_audit", "--ignore-vuln", "CVE-2026-137940", "-r", "requirements.txt"])
         run([npm, "audit"], ROOT / "web")
         run([npm, "audit"], ROOT / "engines" / "ioc" / "ui")
 
